@@ -1186,54 +1186,60 @@ function GrooveUtils() {
     return global_current_midi_start_time;
   };
 
-  // calculate how long the midi has been playing total (since the last play/pause press
-  // this is computationally expensive
-  root.getMidiPlayTime = function () {
-    var time_now = new Date();
-    var play_time_diff = new Date(time_now.getTime() - global_current_midi_start_time.getTime());
+  // Render the player and cumulative statistics without advancing any clock.
+  // The practice editor supplies both values from its shared playback clock.
+  function formatStatsTime(seconds, useHours) {
+    const total = Math.max(0, Math.floor(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor(total / 60) % 60;
+    const sec = String(total % 60).padStart(2, '0');
+    return useHours && hours > 0
+      ? hours + ':' + String(minutes).padStart(2, '0') + ':' + sec
+      : Math.floor(total / 60) + ':' + sec;
+  }
 
-    var TotalPlayTime = document.getElementById('totalPlayTime');
-    if (TotalPlayTime) {
-      if (global_last_midi_update_time === 0)
-        global_last_midi_update_time = global_current_midi_start_time;
-      var delta_time_diff = new Date(time_now - global_last_midi_update_time);
-      global_total_midi_play_time_msecs += delta_time_diff.getTime();
-      var totalTime = new Date(global_total_midi_play_time_msecs);
-      var time_string = '';
-      if (totalTime.getUTCHours() > 0)
-        time_string = totalTime.getUTCHours() + ':' + (totalTime.getUTCMinutes() < 10 ? '0' : '');
-      time_string +=
-        totalTime.getUTCMinutes() +
-        ':' +
-        (totalTime.getSeconds() < 10 ? '0' : '') +
-        totalTime.getSeconds();
-      TotalPlayTime.innerHTML =
-        'Total Play Time: <span class="totalTimeNum">' +
-        time_string +
-        '</span> notes: <span class="totalTimeNum">' +
-        global_total_midi_notes +
-        '</span> repetitions: <span class="totalTimeNum">' +
-        global_total_midi_repeats +
-        '</span>';
-    }
+  function renderTotalPlayTime(seconds) {
+    const totalPlayTime = document.getElementById('totalPlayTime');
+    if (!totalPlayTime) return;
+    const html = 'Total Play Time: <span class="totalTimeNum">' +
+      formatStatsTime(seconds, true) +
+      '</span> notes: <span class="totalTimeNum">' +
+      global_total_midi_notes +
+      '</span> repetitions: <span class="totalTimeNum">' +
+      global_total_midi_repeats + '</span>';
+    if (totalPlayTime.innerHTML !== html) totalPlayTime.innerHTML = html;
+  }
 
-    global_last_midi_update_time = time_now;
+  function renderPlayerTime(seconds) {
+    const midiPlayTime = document.getElementById('MIDIPlayTime' + root.grooveUtilsUniqueIndex);
+    const value = formatStatsTime(seconds, false);
+    if (midiPlayTime && midiPlayTime.textContent !== value) midiPlayTime.textContent = value;
+  }
 
-    return play_time_diff; // a time struct that represents the total time played so far since the last play button push
+  root.renderPracticeStats = function (elapsedSeconds, totalSeconds) {
+    renderPlayerTime(elapsedSeconds);
+    renderTotalPlayTime(totalSeconds);
   };
 
-  // update the midi play timer on the player.
-  // Keeps track of how long we have been playing.
-  root.updateMidiPlayTime = function () {
-    var totalTime = root.getMidiPlayTime();
-    var time_string =
-      totalTime.getUTCMinutes() +
-      ':' +
-      (totalTime.getSeconds() < 10 ? '0' : '') +
-      totalTime.getSeconds();
+  // Keep the legacy player elapsed-time calculation for consumers such as
+  // Auto speed up, and retain legacy stats for non-editor GrooveUtils users.
+  root.getMidiPlayTime = function () {
+    const timeNow = new Date();
+    const playTimeDiff = new Date(timeNow.getTime() - global_current_midi_start_time.getTime());
+    if (!root.practiceOwnsStats && document.getElementById('totalPlayTime')) {
+      if (global_last_midi_update_time === 0)
+        global_last_midi_update_time = global_current_midi_start_time;
+      global_total_midi_play_time_msecs += timeNow - global_last_midi_update_time;
+      renderTotalPlayTime(global_total_midi_play_time_msecs / 1000);
+    }
+    global_last_midi_update_time = timeNow;
+    return playTimeDiff;
+  };
 
-    var MidiPlayTime = document.getElementById('MIDIPlayTime' + root.grooveUtilsUniqueIndex);
-    if (MidiPlayTime) MidiPlayTime.innerHTML = time_string;
+  root.updateMidiPlayTime = function () {
+    if (root.practiceOwnsStats) return;
+    const elapsed = root.getMidiPlayTime();
+    renderPlayerTime(elapsed.getTime() / 1000);
   };
 
   //var class_midi_note_num = 0;  // global, but only used in this function
@@ -1241,6 +1247,7 @@ function GrooveUtils() {
   // This is different from the callbacks that we use for the midi code in this library to
   // do events.   (Double chaining)
   function ourMIDICallback(data) {
+    const countIn = !!root.practiceCountIn;
     var percentComplete = data.now / data.end;
     root.midiEventCallbacks.percentProgress(
       root.midiEventCallbacks.classRoot,
@@ -1262,8 +1269,8 @@ function GrooveUtils() {
       // at the end of a song
       root.midiEventCallbacks.notePlaying(root.midiEventCallbacks.classRoot, 'complete', 1);
 
-      if (root.shouldMIDIRepeat || root.practiceShouldRepeat?.()) {
-        global_total_midi_repeats++;
+      if (countIn || root.shouldMIDIRepeat || root.practiceShouldRepeat?.()) {
+        if (!countIn) global_total_midi_repeats++;
 
         // regenerate the MIDI if the data needs refreshing or the OffsetClick is rotating every time
         // advanceMetronomeOptionsOffsetClickStartRotation will return false if not rotating
@@ -1336,7 +1343,7 @@ function GrooveUtils() {
         note_type = 'tom';
       }
       if (note_type) {
-        global_total_midi_notes++;
+        if (!countIn) global_total_midi_notes++;
         root.midiEventCallbacks.notePlaying(
           root.midiEventCallbacks.classRoot,
           note_type,

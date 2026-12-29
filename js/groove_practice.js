@@ -2,6 +2,17 @@
 export class PracticeTimer {
   constructor(now = () => performance.now()) {
     this.now = now;
+    this.completedSeconds = 0;
+    this.duration = 0;
+    this.elapsedBeforePause = 0;
+    this.startedAt = null;
+    this.active = false;
+    this.inCountIn = false;
+  }
+  clearSession() {
+    // Commit the displayed whole seconds of the previous session, so both
+    // counters advance on the same second boundary in the next session.
+    this.completedSeconds += Math.floor(this.elapsed() / 1000);
     this.duration = 0;
     this.elapsedBeforePause = 0;
     this.startedAt = null;
@@ -9,10 +20,9 @@ export class PracticeTimer {
     this.inCountIn = false;
   }
   begin(minutes, countIn) {
+    this.clearSession();
     this.duration = Math.max(0, minutes * 60000);
-    this.elapsedBeforePause = 0;
-    this.startedAt = null;
-    this.active = this.duration > 0;
+    this.active = true; // zero duration is ordinary, unlimited practice
     this.inCountIn = countIn;
     this.resume();
   }
@@ -23,12 +33,23 @@ export class PracticeTimer {
   resume() {
     if (this.active && !this.inCountIn && this.startedAt === null) this.startedAt = this.now();
   }
-  elapsed() {
-    return Math.min(this.duration, this.elapsedBeforePause +
-      (this.startedAt === null ? 0 : Math.max(0, this.now() - this.startedAt)));
+  elapsed(at = this.now()) {
+    const elapsed = this.elapsedBeforePause +
+      (this.startedAt === null ? 0 : Math.max(0, at - this.startedAt));
+    return this.duration > 0 ? Math.min(this.duration, elapsed) : elapsed;
   }
   remaining() {
     return Math.max(0, this.duration - this.elapsed());
+  }
+  snapshot() {
+    const elapsed = this.elapsed();
+    const seconds = Math.floor(elapsed / 1000);
+    return {
+      elapsed,
+      seconds,
+      totalSeconds: this.completedSeconds + seconds,
+      remaining: Math.max(0, this.duration - elapsed),
+    };
   }
   pause() {
     this.elapsedBeforePause = this.elapsed();
@@ -62,27 +83,36 @@ export function installGroovePractice(writer) {
   const callbacks = utils.midiEventCallbacks;
   const timer = new PracticeTimer();
   const timeButton = $('grooveTime');
-  const fullscreenButton = $('grooveFullScreen');
   const dialog = $('grooveTimeDialog');
   const minutes = $('grooveMinutes');
   const storageKey = 'groovescribe.practiceMinutes.v1';
+  const lastMinutesKey = 'groovescribe.practiceLastMinutes.v1';
   let configuredMinutes = 0;
+  let lastMinutes = 15;
   let playing = false;
   let interval = null;
   let deadline = null;
   try {
     const saved = Number(localStorage.getItem(storageKey));
     if (saved >= .1 && saved <= 600) configuredMinutes = saved;
+    const last = Number(localStorage.getItem(lastMinutesKey));
+    if (last >= .1 && last <= 600) lastMinutes = last;
+    if (configuredMinutes > 0) lastMinutes = configuredMinutes;
   } catch { /* settings remain available in this tab */ }
 
   function renderTime() {
+    const snapshot = timer.snapshot();
     const target = timer.duration || configuredMinutes * 60000;
     $('timedPlayTime').hidden = !configuredMinutes;
-    $('timedElapsed').textContent = formatTime(timer.elapsed() / 1000);
+    $('timedElapsed').textContent = formatTime(snapshot.seconds);
     $('timedTarget').textContent = formatTime(target / 1000);
     $('timedRemaining').textContent = formatTime(
-      Math.ceil((timer.duration ? timer.remaining() : target) / 1000)
+      Math.ceil((timer.duration ? snapshot.remaining : target) / 1000)
     );
+    // Both totals are drawn from a single monotonic sample, not the MIDI
+    // event cadence, which may be sparse or cross a count-in boundary.
+    utils.renderPracticeStats(snapshot.seconds, snapshot.totalSeconds);
+    return snapshot;
   }
   function renderSetting() {
     timeButton.textContent = configuredMinutes ? 'Time · ' + configuredMinutes + ' min' : 'Time';
@@ -93,8 +123,12 @@ export function installGroovePractice(writer) {
   }
   function setTime(next) {
     configuredMinutes = next;
-    timer.begin(0, false);
-    try { localStorage.setItem(storageKey, String(next)); } catch { /* session only */ }
+    if (next > 0) lastMinutes = next;
+    timer.clearSession();
+    try {
+      localStorage.setItem(storageKey, String(next));
+      localStorage.setItem(lastMinutesKey, String(lastMinutes));
+    } catch { /* session only */ }
     renderSetting();
   }
   function stopClocks() {
@@ -103,8 +137,8 @@ export function installGroovePractice(writer) {
     interval = deadline = null;
   }
   function checkTime() {
-    renderTime();
-    if (timer.active && !timer.inCountIn && timer.startedAt !== null && timer.remaining() <= 0) {
+    const snapshot = renderTime();
+    if (timer.duration > 0 && timer.active && !timer.inCountIn && timer.startedAt !== null && snapshot.remaining <= 0) {
       // Stop through the real player: audio, looping, note highlights and the
       // play icon all stop together. Keep the aggregate legacy statistics.
       utils.stopMIDI_playback();
@@ -114,14 +148,10 @@ export function installGroovePractice(writer) {
     stopClocks();
     if (!timer.active || timer.inCountIn || timer.startedAt === null) return;
     interval = setInterval(checkTime, 100);
-    deadline = setTimeout(checkTime, timer.remaining());
+    if (timer.duration > 0) deadline = setTimeout(checkTime, timer.remaining());
   }
   function syncFocusMode() {
-    const full = isFullscreen();
-    fullscreenButton.innerHTML = full
-      ? '<i class="fa fa-compress" aria-hidden="true"></i> Exit full screen'
-      : '<i class="fa fa-expand" aria-hidden="true"></i> Full screen';
-    const focus = full && playing;
+    const focus = isFullscreen() && playing;
     const wasFocused = document.body.classList.contains('groove-focus-mode');
     document.body.classList.toggle('groove-focus-mode', focus);
     if (focus !== wasFocused) {
@@ -143,7 +173,6 @@ export function installGroovePractice(writer) {
     } catch { window.alert('Use F11 to enter full screen.'); }
     syncFocusMode();
   }
-  fullscreenButton.addEventListener('click', () => void toggleFullscreen());
   window.addEventListener('resize', syncFocusMode);
   document.addEventListener('fullscreenchange', syncFocusMode);
   document.addEventListener('keydown', (event) => {
@@ -158,7 +187,7 @@ export function installGroovePractice(writer) {
   }, true);
 
   timeButton.addEventListener('click', () => {
-    minutes.value = String(configuredMinutes || 15);
+    minutes.value = String(lastMinutes);
     dialog.showModal();
     minutes.select();
   });
@@ -177,6 +206,7 @@ export function installGroovePractice(writer) {
   // A timed session repeats even if the ordinary Repeat toggle is off, without
   // changing that saved playback preference. The count-in is a separate MIDI
   // track; only the real groove track's start begins the practice clock.
+  utils.practiceOwnsStats = true;
   utils.practiceShouldRepeat = () => configuredMinutes > 0;
   utils.practiceTrackStarted = (fresh) => {
     if (fresh) timer.begin(configuredMinutes, !!utils.practiceCountIn);
@@ -200,7 +230,6 @@ export function installGroovePractice(writer) {
     syncFocusMode();
   });
   after('pauseEvent', () => {
-    if (playing) utils.updateMidiPlayTime();
     playing = false;
     timer.pause();
     stopClocks();
@@ -208,7 +237,6 @@ export function installGroovePractice(writer) {
     syncFocusMode();
   });
   after('stopEvent', () => {
-    if (playing) utils.updateMidiPlayTime();
     playing = false;
     timer.stop();
     stopClocks();
