@@ -75,18 +75,38 @@ export function installPersonalGrooves(writer, builtIns) {
     const url = writer.myGrooveUtils.getUrlStringFromGrooveData(data);
     return { query: url.slice(url.indexOf('?')), legend: Boolean(data.showLegend) };
   }
+  let toastTimer;
+  function showLoaded(item) {
+    let toast = document.getElementById('pg-loaded-toast');
+    if (!toast) {
+      toast = element('div', 'pg-loaded-toast');
+      toast.id = 'pg-loaded-toast';
+      toast.setAttribute('role', 'status');
+      document.body.append(toast);
+    }
+    toast.textContent = 'Loaded: ' + item.name;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
+  }
   function loadItem(item, closeAfter = true) {
-    writer.myGrooveUtils.stopMIDI_playback();
     try {
+      if (globalThis.MIDI?.Player) writer.myGrooveUtils.stopMIDI_playback();
+      // Set legend before the groove is rendered, so loading requires only one
+      // complete redraw and the new notation and player are immediately in sync.
+      if (typeof item.legend === 'boolean') document.getElementById('showLegend').checked = item.legend;
       writer.loadNewGroove(item.query);
-      if (typeof item.legend === 'boolean') {
-        document.getElementById('showLegend').checked = item.legend;
-        writer.refresh_ABC();
-      }
       loadedId = item.id;
       input.value = item.name;
-      if (closeAfter) close();
-    } catch (error) { notify('Could not open this saved groove.'); }
+      if (closeAfter) {
+        close();
+        window.scrollTo(0, 0);
+        showLoaded(item);
+      }
+    } catch (error) {
+      console.error('Could not load personal groove:', error);
+      notify('Could not open this saved groove. Try again after the editor has loaded.');
+    }
   }
 
   // An inline form keeps the name/action next to the correct groove or group.
@@ -154,6 +174,8 @@ export function installPersonalGrooves(writer, builtIns) {
     const top = element('div', 'pg-row-top');
     const details = element('div', 'pg-row-main');
     const open = button(item.name, 'pg-open', () => loadItem(item));
+    details.title = 'Load ' + item.name;
+    details.addEventListener('click', event => { if (!event.target.closest('button')) loadItem(item); });
     const tempo = new URLSearchParams(item.query).get('Tempo');
     const meta = element('small', 'pg-meta', (tempo ? tempo + ' BPM' : '') + (item.id === loadedId ? ' · Loaded' : ''));
     const date = item.createdAt || item.firstSavedAt || item.updatedAt;
@@ -176,7 +198,8 @@ export function installPersonalGrooves(writer, builtIns) {
         render();
       }
     }, 'Delete ' + item.name);
-    actions.append(update, remove);
+    const load = button('Load', 'pg-load', () => loadItem(item), 'Load ' + item.name);
+    actions.append(load, update, remove);
     top.append(details, actions); row.append(top);
     const tools = element('div', 'pg-row-tools');
     tools.append(button('Rename', 'pg-secondary', () => showEditor(row, 'Groove name', item.name, name => {

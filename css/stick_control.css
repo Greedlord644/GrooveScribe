@@ -128,3 +128,40 @@ main { max-width: 1180px; margin: auto; padding: 18px 16px 36px; }
   .sc-next-score .sc-notation { min-width: 430px; }
 }
 @media (max-width: 760px) and (max-height: 700px) { .sc-console { position: static; } }
+
+/* Quiet practice layout. The exercise library never floats over the page. */
+body { display: flex; flex-direction: column; min-height: 100vh; }
+main { width: 100%; flex: 1; margin: 0 auto; }
+.sc-console { position: static; }
+.sc-status:empty { display: none; }
+.sc-current { margin-top: 12px; }
+.sc-exercises { margin-top: 18px; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 0 12px; }
+.sc-exercises summary { cursor: pointer; padding: 13px 3px; font-size: 17px; font-weight: 700; }
+.sc-exercises summary span { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 8px; }
+.sc-exercises[open] { padding-bottom: 12px; }
+.sc-library { margin-top: 0; }
+.sc-footer { width: 100%; text-align: right; padding: 12px 16px; color: #78868d; }
+.sc-footer .sc-elapsed { font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.sc-speed-number { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.sc-speed-number input { width: 74px; padding: 8px; border: 1px solid #b6c7d0; border-radius: 5px; }
+.sc-speed-form .sc-speed-help { font-size: 13px; color: var(--muted); }
+/* Fullscreen while playing: current notation and next notation only. */
+body.sc-focus-mode { min-height: 100vh; background: #f7fbfd; }
+.sc-focus-mode .sc-header, .sc-focus-mode .sc-toolbar, .sc-focus-mode .sc-status,
+.sc-focus-mode .sc-exercises, .sc-focus-mode .sc-footer { display: none; }
+.sc-focus-mode main { max-width: 100%; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px 3vw; }
+.sc-focus-mode .sc-console { width: min(100%, 1500px); background: transparent; padding: 0; border: 0; box-shadow: none; }
+.sc-focus-mode .sc-current { margin: 0; padding: 14px 22px 4px; background: #fff; }
+.sc-focus-mode .sc-current-score { max-width: 1320px; }
+.sc-focus-mode .sc-current-heading { margin: 0 0 12px; }
+.sc-focus-mode #sc-exercise { font-size: clamp(24px, 3vw, 40px); }
+.sc-focus-mode #sc-repeat { font-size: clamp(22px, 2.8vw, 36px); }
+.sc-focus-mode .sc-next { margin-top: 12px; padding: 12px 20px; }
+.sc-focus-mode .sc-next-score { max-width: 1070px; }
+.sc-focus-mode .sc-next-heading { flex-basis: 145px; }
+@media (max-width: 760px) {
+  .sc-focus-mode .sc-next-heading { display: flex; }
+  .sc-focus-mode .sc-next { display: block; padding: 8px; }
+  .sc-focus-mode .sc-current { padding: 8px; }
+  .sc-focus-mode .sc-current-score .sc-notation, .sc-focus-mode .sc-next-score .sc-notation { min-width: 0; }
+}

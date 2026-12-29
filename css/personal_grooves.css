@@ -66,3 +66,12 @@
 .pg-editor input, .pg-editor select { min-width: 100px; flex: 1; padding: 7px; border: 1px solid #b8c2c7; border-radius: 4px; font: inherit; }
 .pg-editor input[hidden] { display: none; }
 .personal-groove-menu .pg-order { padding: 4px 8px; }
+
+/* A saved groove can be opened by its name, its metadata, or the explicit Load button. */
+.pg-row-main { cursor: pointer; }
+.pg-row-main:hover .pg-open { color: #155783; text-decoration: underline; }
+.personal-groove-menu .pg-load { background: #2484c0; color: white; font-size: 13px; font-weight: 700; padding: 7px 10px; }
+.personal-groove-menu .pg-load:hover { background: #176b9f; }
+.pg-loaded-toast { position: fixed; top: 62px; right: 12px; z-index: 1250; max-width: min(360px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 6px; background: #245c79; color: white; box-shadow: 0 3px 12px #0003; font: 14px Lato, Arial, sans-serif; overflow-wrap: anywhere; pointer-events: none; }
+.pg-loaded-toast[hidden] { display: none; }
+@media (max-width: 380px) { .pg-row-top { flex-wrap: wrap; } .pg-row-main { flex-basis: 100%; } .pg-actions { margin-left: auto; } }

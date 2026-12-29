@@ -14,7 +14,7 @@ describe('Stick Control practice sequence', () => {
     expect(EXERCISES[23]).toBe('RRLLRLRRLLRRLRLL');
   });
   it('counts in four quarter notes without advancing the exercise', () => {
-    expect(advance(startCursor('all', 8, true), 'all', 4)).toEqual(startCursor('all', 0, false));
+    expect(advance(startCursor('all', 8, true), 'all', 4)).toEqual(startCursor('all', 8, false));
   });
   it('advances only after 20 complete two-bar repetitions and wraps exercise 24', () => {
     let cursor = startCursor('all', 0, false);
@@ -35,12 +35,12 @@ describe('Stick Control practice sequence', () => {
 });
 
 describe('practice controls', () => {
-  it('resumes at the beginning of the current bar and counts in again', async () => {
+  it('retries the same exercise from repetition one and the first note, with count-in', async () => {
     const { resumeCursor } = await import('../js/stick_control_data.js');
     expect(resumeCursor({exercise: 12, repetition: 17, note: 13, countIn: 0}, true))
-      .toEqual({exercise: 12, repetition: 17, note: 8, countIn: 4});
+      .toEqual({exercise: 12, repetition: 1, note: 0, countIn: 4});
     expect(resumeCursor({exercise: 12, repetition: 17, note: 4, countIn: 0}, false))
-      .toEqual({exercise: 12, repetition: 17, note: 0, countIn: 0});
+      .toEqual({exercise: 12, repetition: 1, note: 0, countIn: 0});
   });
   it('previews the next exercise, wraps, and stays in the selected loop', async () => {
     const { nextExercise } = await import('../js/stick_control_data.js');
@@ -54,11 +54,21 @@ describe('practice controls', () => {
     expect([0,1,2,3].map(n => shouldClick(8,n))).toEqual([true,true,true,true]);
     expect(shouldClick(0,0)).toBe(false);
   });
-  it('ramps gradually, caps a one-shot increase, and never exceeds 300 BPM', async () => {
-    const { speedUpTempo, formatElapsed } = await import('../js/stick_control_data.js');
-    expect(speedUpTempo(80, 60, 10, 2, true)).toBe(85);
-    expect(speedUpTempo(80, 300, 10, 2, false)).toBe(90);
-    expect(speedUpTempo(295, 120, 10, 2, true)).toBe(300);
+  it('adds BPM only at the end of a complete standard cycle, not an exercise or loop boundary', async () => {
+    const { speedUpTempo, isRoundBoundary, formatElapsed } = await import('../js/stick_control_data.js');
+    const end = {exercise: 23, repetition: 20, note: 15, countIn: 0};
+    const next = advanceCursor(end, 'all');
+    expect(isRoundBoundary(end,next,'all')).toBe(true);
+    expect(isRoundBoundary({...end,exercise:22},{...next,exercise:23},'all')).toBe(false);
+    expect(isRoundBoundary(end,advanceCursor(end,'loop'),'loop')).toBe(false);
+    expect(speedUpTempo(80, 5)).toBe(85);
+    expect(speedUpTempo(298, 5)).toBe(300);
     expect(formatElapsed(125.98)).toBe('2:05');
+  });
+  it('starts Standard playback at a selected exercise and continues to the next', () => {
+    let cursor = startCursor('all',11,false);
+    expect(cursor.exercise).toBe(11);
+    cursor = advance(cursor,'all',REPETITIONS*NOTES_PER_EXERCISE);
+    expect(cursor.exercise).toBe(12);
   });
 });

@@ -1,5 +1,5 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, formatElapsed } from './stick_control_data.js?v=2';
+import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=3';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,8 +15,8 @@ const speedUp = $('sc-speed-up');
 const speedSettings = $('sc-speed-settings');
 const speedDialog = $('sc-speed-dialog');
 const speedAmount = $('sc-speed-amount');
-const speedInterval = $('sc-speed-interval');
-const speedKeep = $('sc-speed-keep');
+const fullscreenButton = $('sc-fullscreen');
+const exerciseMenu = $('sc-exercises');
 const countIn = $('sc-count-in');
 const leftColumn = $('sc-left'), rightColumn = $('sc-right');
 const score = $('sc-current-score');
@@ -32,7 +32,6 @@ let chosen = 0;
 let ready = false;
 let starting = false;
 let running = false;
-let fresh = true;
 let currentExercise = -1;
 let currentNote = -1;
 let nextCursor;
@@ -46,8 +45,9 @@ let generation = 0;
 let frequency = 0;
 let accumulated = 0;
 let startedAt = null;
-let speedBase = 80;
-let speedBaseElapsed = 0;
+let scheduledTempo = tempo;
+let lastScheduledCursor = null;
+let completeRoundEligible = true;
 
 function read(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function write(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* session only */ } }
@@ -58,7 +58,7 @@ function updateTempo(value, manual = true) {
   bpmInput.value = String(tempo);
   slider.value = String(tempo);
   write(tempoKey, tempo);
-  if (manual) resetSpeedBase();
+  if (manual) scheduledTempo = tempo;
 }
 let returnQuery = '';
 try { returnQuery = sessionStorage.getItem('groovescribe.returnQuery.v1') || ''; } catch { /* no storage */ }
@@ -78,8 +78,7 @@ setFrequency(savedFrequency ?? (read(clickKey) === 'true' ? 4 : read(clickKey) =
 try {
   const settings = JSON.parse(read(speedKey) || '{}');
   speedAmount.value = settings.amount ?? 5;
-  speedInterval.value = settings.interval ?? 2;
-  speedKeep.checked = settings.keep ?? true;
+
 } catch { /* use defaults */ }
 function elapsed(at = clock()) {
   return accumulated + (startedAt === null ? 0 : Math.max(0, at - startedAt));
@@ -88,14 +87,45 @@ function showElapsed() {
   const time = formatElapsed(elapsed());
   if ($('sc-elapsed').textContent !== time) $('sc-elapsed').textContent = time;
 }
-function resetSpeedBase() { speedBase = tempo; speedBaseElapsed = elapsed(); }
 function updateSpeedSettings() {
-  $('sc-amount-output').textContent = speedAmount.value;
-  $('sc-interval-output').textContent = speedInterval.value;
-  write(speedKey, JSON.stringify({amount: Number(speedAmount.value), interval: Number(speedInterval.value), keep: speedKeep.checked}));
-  resetSpeedBase();
+  const amount = Math.max(1, Math.min(100, Math.round(Number(speedAmount.value) || 5)));
+  speedAmount.value = String(amount);
+  write(speedKey, JSON.stringify({amount}));
 }
 updateSpeedSettings();
+
+// F11 is browser-controlled and may not emit a key event. Detect the native
+// viewport resize as well as the standards-based Fullscreen API.
+function isFullscreen() {
+  if (document.fullscreenElement || window.matchMedia('(display-mode: fullscreen)').matches) return true;
+  return Math.abs(window.innerWidth - screen.width) <= 8 &&
+    Math.abs(window.innerHeight - screen.height) <= 8 &&
+    Math.abs(window.outerHeight - window.innerHeight) <= 8;
+}
+function syncFocusMode() {
+  const full = isFullscreen();
+  fullscreenButton.textContent = full ? 'Exit full screen' : 'Full screen';
+  const focus = full && running;
+  const wasFocused = document.body.classList.contains('sc-focus-mode');
+  document.body.classList.toggle('sc-focus-mode', focus);
+  if (focus && !wasFocused) {
+    document.activeElement?.blur?.();
+    window.scrollTo(0, 0);
+  }
+}
+fullscreenButton.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (isFullscreen()) {
+      // A native F11 session can only be exited by the browser itself.
+      setStatus('Press F11 to exit browser full screen.');
+    } else await document.documentElement.requestFullscreen();
+  } catch { setStatus('Use F11 to enter full screen.'); }
+  syncFocusMode();
+});
+window.addEventListener('resize', syncFocusMode);
+document.addEventListener('fullscreenchange', syncFocusMode);
+syncFocusMode();
 
 function notation(pattern) {
   const x = (n) => 28 + n * 38 + (n >= 8 ? 12 : 0);
@@ -122,10 +152,14 @@ for (const [index, pattern] of EXERCISES.entries()) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'sc-exercise-card';
-  card.setAttribute('aria-label', 'Loop exercise ' + (index + 1) + ': ' + pattern.split('').join(' '));
+  card.setAttribute('aria-label', 'Select exercise ' + (index + 1) + ': ' + pattern.split('').join(' '));
   card.innerHTML = '<div class="sc-card-heading"><span>Exercise ' + (index + 1) +
     '</span><span class="sc-card-state"></span></div>' + notation(pattern);
-  card.addEventListener('click', () => selectMode('loop', index));
+  card.addEventListener('click', () => {
+    selectExercise(mode, index);
+    exerciseMenu.open = false;
+    window.scrollTo(0, 0);
+  });
   (index < 12 ? leftColumn : rightColumn).append(card);
   cards.push(card);
 }
@@ -135,7 +169,6 @@ function showCursor(cursor, highlight) {
   if (exercise !== currentExercise) {
     if (currentExercise >= 0) {
       cards[currentExercise].classList.remove('active');
-      cards[currentExercise].querySelector('.is-playing')?.classList.remove('is-playing');
       cards[currentExercise].querySelector('.sc-card-state').textContent = '';
       cards[currentExercise].removeAttribute('aria-current');
     }
@@ -157,13 +190,11 @@ function showCursor(cursor, highlight) {
   $('sc-repeat').textContent = mode === 'all' ? repetition + ' / ' + REPETITIONS : repetition + ' / ∞';
   if (currentNote >= 0) {
     score.querySelector('[data-note="' + currentNote + '"]')?.classList.remove('is-playing');
-    cards[exercise].querySelector('[data-note="' + currentNote + '"]')?.classList.remove('is-playing');
   }
   currentNote = highlight && cursor.countIn === 0 ? note : -1;
   if (currentNote >= 0) {
     const active = score.querySelector('[data-note="' + currentNote + '"]');
     active?.classList.add('is-playing');
-    cards[exercise].querySelector('[data-note="' + currentNote + '"]')?.classList.add('is-playing');
     // Keep the entire sequence legible even on a narrow phone.
     if (score.scrollWidth > score.clientWidth && active) {
       const area = score.getBoundingClientRect();
@@ -203,30 +234,34 @@ function schedule() {
   if (nextAt < now - 0.04) nextAt = now + 0.045;
   while (nextAt <= now + 0.10) {
     const cursor = nextCursor;
+    const wrap = isRoundBoundary(lastScheduledCursor, cursor, mode);
+    let autoTempo = null;
+    if (wrap && completeRoundEligible && speedUp.checked) {
+      autoTempo = speedUpTempo(scheduledTempo, speedAmount.value);
+      scheduledTempo = autoTempo;
+    }
     if (cursor.countIn > 0) {
       playSample(cursor.countIn === 4 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
     } else {
-      // Original Groove Scribe ramps tempo at groove boundaries. Match that
-      // behavior at each complete two-bar repetition, never mid-pattern.
-      if (speedUp.checked && cursor.note === 0) {
-        const target = speedUpTempo(speedBase, elapsed(nextAt) - speedBaseElapsed,
-          Number(speedAmount.value), Number(speedInterval.value), speedKeep.checked);
-        if (target !== tempo) updateTempo(target, false);
-      }
       if (!solo.checked) playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
       if (shouldClick(frequency, cursor.note)) {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
-    scheduled.push({ cursor, at: nextAt });
+    scheduled.push({ cursor, at: nextAt, wrap, autoTempo });
+    lastScheduledCursor = cursor;
     nextCursor = advanceCursor(cursor, mode);
-    nextAt += cursor.countIn > 0 ? 60 / tempo : eighthNoteSeconds(tempo);
+    nextAt += cursor.countIn > 0 ? 60 / scheduledTempo : eighthNoteSeconds(scheduledTempo);
   }
 }
 function displayDue() {
   let due;
   const now = clock();
-  while (scheduled.length && scheduled[0].at <= now + 0.004) due = scheduled.shift();
+  while (scheduled.length && scheduled[0].at <= now + 0.004) {
+    due = scheduled.shift();
+    if (due.wrap) completeRoundEligible = true;
+    if (due.autoTempo !== null) updateTempo(due.autoTempo, false);
+  }
   if (due) showCursor(due.cursor, true);
 }
 function tick() {
@@ -241,6 +276,9 @@ function cancelPlayback() {
   if (startedAt !== null) accumulated = elapsed();
   startedAt = null;
   running = false;
+  scheduledTempo = tempo;
+  lastScheduledCursor = null;
+  syncFocusMode();
   clearInterval(intervalId);
   cancelAnimationFrame(frameId);
   intervalId = frameId = null;
@@ -253,33 +291,35 @@ function cancelPlayback() {
   sourceHandles.clear();
   if (!globalThis.MIDI?.Player?.ctx) globalThis.MIDI?.AudioTag?.stopAllNotes?.();
 }
+function readyControls() {
+  play.textContent = ready ? '▶ Play' : 'Loading sounds…';
+  play.disabled = !ready;
+  if (ready) setStatus('');
+}
 function reset() {
   cancelPlayback();
   scheduled = [];
-  fresh = true;
   accumulated = 0;
   showElapsed();
-  resetSpeedBase();
+  if (mode === 'all') chosen = 0;
+  completeRoundEligible = mode === 'all' && chosen === 0;
   nextCursor = startCursor(mode, chosen, false);
   showCursor(nextCursor, false);
-  play.textContent = ready ? '▶ Play' : 'Loading sounds…';
-  play.disabled = !ready;
-  if (ready) setStatus(mode === 'all' ? 'All exercises · 20 complete repetitions each' : 'Loop exercise ' + (chosen + 1) + ' indefinitely');
+  readyControls();
 }
 function pause() {
-  if (running) {
-    displayDue();
-    // Use the next unsounded note, then rewind only to its bar's first beat.
-    if (scheduled.length) nextCursor = scheduled[0].cursor;
-    nextCursor = resumeCursor(nextCursor, false);
-  }
+  if (running) displayDue();
+  // Use the actually displayed exercise, not a future note in the look-ahead
+  // queue: a mistake on the last stroke still retries the same exercise.
+  const exercise = currentExercise < 0 ? chosen : currentExercise;
   cancelPlayback();
   scheduled = [];
+  nextCursor = resumeCursor({exercise, repetition: 1, note: 0, countIn: 0}, false);
+  showCursor(nextCursor, false);
   play.textContent = '▶ Resume';
   play.disabled = !ready;
-  if (nextCursor) showCursor(nextCursor, false);
   showElapsed();
-  setStatus('Paused · resume from the beginning of the bar');
+  setStatus('');
 }
 async function start() {
   if (!ready || running || starting) return;
@@ -288,19 +328,17 @@ async function start() {
   try {
     await globalThis.MIDI.Player?.ctx?.resume();
     if (token !== generation) return;
-    if (fresh) {
-      nextCursor = startCursor(mode, chosen, countIn.checked);
-      fresh = false;
-    } else {
-      nextCursor = resumeCursor(nextCursor, countIn.checked);
-    }
+    nextCursor = resumeCursor(nextCursor, countIn.checked);
     scheduled = [];
+    lastScheduledCursor = null;
+    scheduledTempo = tempo;
     running = true;
     starting = false;
     nextAt = clock() + 0.06;
     startedAt = clock();
     play.textContent = '❚❚ Pause';
-    setStatus(mode === 'all' ? 'Playing all 24 exercises · 20 repetitions per exercise' : 'Looping exercise ' + (chosen + 1));
+    setStatus('');
+    syncFocusMode();
     schedule();
     intervalId = setInterval(schedule, 25);
     tick();
@@ -310,19 +348,29 @@ async function start() {
     play.textContent = '▶ Play';
   }
 }
-function selectMode(newMode, selected = chosen) {
+function selectExercise(newMode, selected) {
   const wasRunning = running || starting;
+  cancelPlayback();
+  scheduled = [];
   mode = newMode;
   chosen = selected;
+  completeRoundEligible = mode === 'all' && chosen === 0;
   allButton.setAttribute('aria-pressed', String(mode === 'all'));
   loopButton.setAttribute('aria-pressed', String(mode === 'loop'));
-  reset();
+  // Selecting an exercise does not reset elapsed practice time or change mode.
+  nextCursor = startCursor(mode, chosen, false);
+  showCursor(nextCursor, false);
+  readyControls();
   if (wasRunning) void start();
 }
 play.addEventListener('click', () => { if (running || starting) pause(); else void start(); });
 stop.addEventListener('click', reset);
-allButton.addEventListener('click', () => selectMode('all'));
-loopButton.addEventListener('click', () => selectMode('loop', currentExercise < 0 ? chosen : currentExercise));
+allButton.addEventListener('click', () => {
+  if (mode !== 'all') selectExercise('all', currentExercise < 0 ? chosen : currentExercise);
+});
+loopButton.addEventListener('click', () => {
+  if (mode !== 'loop') selectExercise('loop', currentExercise < 0 ? chosen : currentExercise);
+});
 bpmInput.addEventListener('change', () => updateTempo(bpmInput.value));
 slider.addEventListener('input', () => updateTempo(slider.value));
 countIn.addEventListener('change', () => write(countInKey, countIn.checked));
@@ -332,14 +380,14 @@ $('sc-down').addEventListener('click', () => updateTempo(tempo - 1));
 $('sc-up').addEventListener('click', () => updateTempo(tempo + 1));
 speedUp.addEventListener('change', () => {
   speedSettings.hidden = !speedUp.checked;
-  resetSpeedBase();
   if (speedUp.checked) speedDialog.showModal();
 });
 speedSettings.addEventListener('click', () => speedDialog.showModal());
-[speedAmount, speedInterval, speedKeep].forEach(input => input.addEventListener('input', updateSpeedSettings));
+speedAmount.addEventListener('change', updateSpeedSettings);
+speedDialog.addEventListener('close', updateSpeedSettings);
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat || speedDialog.open ||
-    event.target.matches('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return;
+    event.target.matches('input[type="number"], input[type="text"], textarea, select, [contenteditable="true"]')) return;
   event.preventDefault();
   if (running || starting) pause(); else void start();
 });
@@ -361,7 +409,7 @@ try {
       const ctx = globalThis.MIDI.Player?.ctx;
       if (ctx && typeof globalThis.unmute === 'function') globalThis.unmute(ctx);
       ready = true;
-      reset();
+      readyControls();
     },
   });
 } catch (error) {

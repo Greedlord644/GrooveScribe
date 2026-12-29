@@ -32,7 +32,7 @@ export const NOTES_PER_EXERCISE = 16;
 export const REPETITIONS = 20;
 
 export function startCursor(mode, chosen, countIn) {
-  return { exercise: mode === 'all' ? 0 : chosen, repetition: 1, note: 0, countIn: countIn ? 4 : 0 };
+  return { exercise: chosen, repetition: 1, note: 0, countIn: countIn ? 4 : 0 };
 }
 
 export function advanceCursor(cursor, mode) {
@@ -48,9 +48,9 @@ export function eighthNoteSeconds(bpm) {
   return 30 / bpm;
 }
 
-// A pause preserves the exercise and repetition, but restarts its current bar.
+// Retry the exercise from the first note of the first repetition after any mistake.
 export function resumeCursor(cursor, countIn) {
-  return {...cursor, note: Math.floor(cursor.note / 8) * 8, countIn: countIn ? 4 : 0};
+  return {...cursor, repetition: 1, note: 0, countIn: countIn ? 4 : 0};
 }
 export function nextExercise(mode, exercise) {
   return mode === 'all' ? (exercise + 1) % EXERCISES.length : exercise;
@@ -58,11 +58,15 @@ export function nextExercise(mode, exercise) {
 export function shouldClick(frequency, note) {
   return frequency === 8 || (frequency === 4 && note % 2 === 0);
 }
-// Same gradual increase as the editor: floor proportional progress, optionally cap
-// at one interval, and apply the result between complete exercise repetitions.
-export function speedUpTempo(baseTempo, elapsedSeconds, amount, intervalMinutes, keepIncreasing) {
-  const increase = Math.floor(Math.max(0, elapsedSeconds) * amount / (intervalMinutes * 60));
-  return Math.min(300, baseTempo + (keepIncreasing ? increase : Math.min(amount, increase)));
+// A speed change is permitted only at the 24 -> 1 boundary of a complete
+// Standard round. A partial round (e.g. a jump to exercise 12) does not count.
+export function isRoundBoundary(previous, next, mode) {
+  return mode === 'all' && previous?.countIn === 0 && previous.exercise === EXERCISES.length - 1 &&
+    previous.repetition === REPETITIONS && previous.note === NOTES_PER_EXERCISE - 1 &&
+    next.exercise === 0 && next.repetition === 1 && next.note === 0 && next.countIn === 0;
+}
+export function speedUpTempo(tempo, amount) {
+  return Math.min(300, tempo + Math.max(1, Math.min(100, Math.round(Number(amount) || 5))));
 }
 export function formatElapsed(seconds) {
   const total = Math.floor(Math.max(0, seconds));
