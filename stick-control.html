@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stick Control | Groove Scribe</title>
   <link rel="icon" href="./images/gscribe-icon-96.png">
-  <link rel="stylesheet" href="./css/stick_control.css?v=3">
+  <link rel="stylesheet" href="./css/stick_control.css?v=4">
   <!-- Reuse the Groove Scribe drum soundfont and MIDI.js audio driver. -->
   <script src="./MIDI.js/js/MIDI/AudioDetect.js"></script>
   <script src="./MIDI.js/js/MIDI/LoadPlugin.js"></script>
@@ -61,8 +61,7 @@
       <div class="sc-current">
         <div class="sc-current-heading">
           <div>
-            <p class="sc-label">Current exercise</p>
-            <h2 id="sc-exercise">Exercise 1 <span>/ 24</span></h2>
+            <h2 id="sc-exercise">Exercise 1</h2>
           </div>
           <div class="sc-repeat">
             <p class="sc-label">Repetition</p>
@@ -73,7 +72,7 @@
         <div id="sc-countdown" class="sc-countdown" aria-live="polite"></div>
       </div>
       <div class="sc-next" id="sc-next">
-        <div class="sc-next-heading"><span class="sc-label">Next exercise</span><strong id="sc-next-title"></strong></div>
+        <div class="sc-next-heading"><strong id="sc-next-title"></strong></div>
         <div id="sc-next-score" class="sc-next-score"></div>
       </div>
     </section>
@@ -83,7 +82,7 @@
       <p class="sc-credit">Based on the page supplied from George Lawrence Stone’s <em>Stick Control for the Snare Drummer</em>. The original PDF is not hosted here.</p>
     </details>
   </main>
-  <footer class="sc-footer"><span id="sc-elapsed" class="sc-elapsed" aria-label="Elapsed play time">0:00</span></footer>
+  <footer class="sc-footer">Total Play Time: <span id="sc-elapsed" class="sc-stat">0:00</span> notes: <span id="sc-total-notes" class="sc-stat">0</span></footer>
   <dialog id="sc-speed-dialog" aria-labelledby="sc-speed-title">
     <form method="dialog" class="sc-speed-form">
       <h2 id="sc-speed-title">Auto speed up</h2>
@@ -92,6 +91,6 @@
       <button value="done" class="sc-play">Done</button>
     </form>
   </dialog>
-  <script type="module" src="./js/stick_control.js?v=4"></script>
+  <script type="module" src="./js/stick_control.js?v=5"></script>
 </body>
 </html>

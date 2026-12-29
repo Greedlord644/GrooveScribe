@@ -140,8 +140,10 @@ main { width: 100%; flex: 1; margin: 0 auto; }
 .sc-exercises summary span { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 8px; }
 .sc-exercises[open] { padding-bottom: 12px; }
 .sc-library { margin-top: 0; }
-.sc-footer { width: 100%; text-align: right; padding: 12px 16px; color: #78868d; }
-.sc-footer .sc-elapsed { font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.sc-footer { width: 100%; text-align: right; padding: 10px 24px; color: #4a6371; font-size: 15px; }
+.sc-footer .sc-stat { color: #22343e; font-weight: 700; font-variant-numeric: tabular-nums; }
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { width: 100%; flex: 1 0 auto; }
 .sc-speed-number { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .sc-speed-number input { width: 74px; padding: 8px; border: 1px solid #b6c7d0; border-radius: 5px; }
 .sc-speed-form .sc-speed-help { font-size: 13px; color: var(--muted); }

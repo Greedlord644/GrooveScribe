@@ -174,16 +174,13 @@ export function getGrooveDataFromUrlString(encodedURLData, config = {}) {
   );
 
   myGrooveData.title = getQueryVariableFromString('title', '', encodedURLData);
-  myGrooveData.title = decodeURIComponent(myGrooveData.title);
-  myGrooveData.title = myGrooveData.title.replace(/\+/g, ' ');
+  myGrooveData.title = decodeURIComponent(myGrooveData.title.replace(/\+/g, ' '));
 
   myGrooveData.author = getQueryVariableFromString('author', '', encodedURLData);
-  myGrooveData.author = decodeURIComponent(myGrooveData.author);
-  myGrooveData.author = myGrooveData.author.replace(/\+/g, ' ');
+  myGrooveData.author = decodeURIComponent(myGrooveData.author.replace(/\+/g, ' '));
 
   myGrooveData.comments = getQueryVariableFromString('comments', '', encodedURLData);
-  myGrooveData.comments = decodeURIComponent(myGrooveData.comments);
-  myGrooveData.comments = myGrooveData.comments.replace(/\+/g, ' ');
+  myGrooveData.comments = decodeURIComponent(myGrooveData.comments.replace(/\+/g, ' '));
 
   myGrooveData.tempo = parseInt(
     getQueryVariableFromString('tempo', constant_DEFAULT_TEMPO, encodedURLData),

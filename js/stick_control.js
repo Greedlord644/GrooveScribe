@@ -44,6 +44,7 @@ let tempo = 80;
 let generation = 0;
 let frequency = 0;
 let accumulated = 0;
+let totalNotes = 0;
 let startedAt = null;
 let scheduledTempo = tempo;
 let lastScheduledCursor = null;
@@ -86,6 +87,7 @@ function elapsed(at = clock()) {
 function showElapsed() {
   const time = formatElapsed(elapsed());
   if ($('sc-elapsed').textContent !== time) $('sc-elapsed').textContent = time;
+  if ($('sc-total-notes').textContent !== String(totalNotes)) $('sc-total-notes').textContent = String(totalNotes);
 }
 function updateSpeedSettings() {
   const amount = Math.max(1, Math.min(100, Math.round(Number(speedAmount.value) || 5)));
@@ -185,7 +187,7 @@ function showCursor(cursor, highlight) {
     cards[exercise].setAttribute('aria-current', 'true');
     cards[exercise].querySelector('.sc-card-state').textContent = 'Current';
     score.innerHTML = notation(EXERCISES[exercise]);
-    $('sc-exercise').innerHTML = 'Exercise ' + (exercise + 1) + ' <span>/ 24</span>';
+    $('sc-exercise').textContent = 'Exercise ' + (exercise + 1);
   }
   const upcoming = nextExercise(mode, exercise);
   const nextScore = $('sc-next-score');
@@ -193,7 +195,7 @@ function showCursor(cursor, highlight) {
     nextScore.dataset.exercise = String(upcoming);
     nextScore.innerHTML = notation(EXERCISES[upcoming]);
   }
-  $('sc-next-title').textContent = 'Exercise ' + (upcoming + 1) + (mode === 'loop' ? ' · Repeat' : '');
+  $('sc-next-title').textContent = 'Exercise ' + (upcoming + 1);
   $('sc-repeat').textContent = mode === 'all' ? repetition + ' / ' + REPETITIONS : repetition + ' / ∞';
   if (currentNote >= 0) {
     score.querySelector('[data-note="' + currentNote + '"]')?.classList.remove('is-playing');
@@ -255,7 +257,7 @@ function schedule() {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
-    scheduled.push({ cursor, at: nextAt, wrap, autoTempo });
+    scheduled.push({ cursor, at: nextAt, wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
     lastScheduledCursor = cursor;
     nextCursor = advanceCursor(cursor, mode);
     nextAt += cursor.countIn > 0 ? 60 / scheduledTempo : eighthNoteSeconds(scheduledTempo);
@@ -266,6 +268,7 @@ function displayDue() {
   const now = clock();
   while (scheduled.length && scheduled[0].at <= now + 0.004) {
     due = scheduled.shift();
+    if (due.soundingNote) totalNotes++;
     if (due.wrap) completeRoundEligible = true;
     if (due.autoTempo !== null) updateTempo(due.autoTempo, false);
   }
@@ -307,6 +310,7 @@ function reset() {
   cancelPlayback();
   scheduled = [];
   accumulated = 0;
+  totalNotes = 0;
   showElapsed();
   if (mode === 'all') chosen = 0;
   completeRoundEligible = mode === 'all' && chosen === 0;

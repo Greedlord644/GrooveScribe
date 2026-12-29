@@ -8,10 +8,11 @@
 // re-exposes the public API on window for the inline HTML onclick handlers, and
 // builds the same dynamic DOM into placeholder containers after parse.
 
-import { GrooveWriter } from './groove_writer.js';
-import { GrooveUtils } from './groove_utils.js';
+import { GrooveWriter } from './groove_writer.js?v=4';
+import { GrooveUtils } from './groove_utils.js?v=4';
 import { grooves } from './grooves.js';
-import { installPersonalGrooves } from './personal_grooves.js?v=3';
+import { installGroovePractice } from './groove_practice.js?v=1';
+import { installPersonalGrooves } from './personal_grooves.js?v=4';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.
@@ -88,4 +89,5 @@ document.getElementById('stickControlAnchor')?.addEventListener('click', () => {
 // original window.onload handler).
 window.addEventListener('load', function () {
   myGrooveWriter.runsOnPageLoad();
+  installGroovePractice(myGrooveWriter);
 });

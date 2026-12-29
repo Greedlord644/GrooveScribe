@@ -64,7 +64,7 @@ import {
   getQueryVariableFromString as _getQueryVariableFromString,
   getGrooveDataFromUrlString as _urlParse,
   getUrlStringFromGrooveData as _urlBuild,
-} from './urlSerialization.js';
+} from './urlSerialization.js?v=4';
 import {
   MIDI_build_midi_url_count_in_track as _MIDI_build_midi_url_count_in_track,
   MIDI_from_HH_Snare_Kick_Arrays as _MIDI_from_HH_Snare_Kick_Arrays,
@@ -1098,8 +1098,9 @@ function GrooveUtils() {
       global_last_midi_update_time = 0;
       root.midiEventCallbacks.loadMidiDataEvent(root.midiEventCallbacks.classRoot, true);
       MIDI.Player.stop();
-      MIDI.Player.loop(root.shouldMIDIRepeat); // set the loop parameter
+      MIDI.Player.loop(root.shouldMIDIRepeat || !!root.practiceShouldRepeat?.()); // set the loop parameter
       MIDI.Player.start();
+      root.practiceTrackStarted?.(true);
     }
     root.midiEventCallbacks.playEvent(root.midiEventCallbacks.classRoot);
     root.isMIDIPaused = false;
@@ -1145,7 +1146,7 @@ function GrooveUtils() {
       MIDI.Player.loop(true);
     } else {
       root.shouldMIDIRepeat = false;
-      MIDI.Player.loop(false);
+      MIDI.Player.loop(!!root.practiceShouldRepeat?.());
     }
     root.midiEventCallbacks.repeatChangeEvent(
       root.midiEventCallbacks.classRoot,
@@ -1261,7 +1262,7 @@ function GrooveUtils() {
       // at the end of a song
       root.midiEventCallbacks.notePlaying(root.midiEventCallbacks.classRoot, 'complete', 1);
 
-      if (root.shouldMIDIRepeat) {
+      if (root.shouldMIDIRepeat || root.practiceShouldRepeat?.()) {
         global_total_midi_repeats++;
 
         // regenerate the MIDI if the data needs refreshing or the OffsetClick is rotating every time
@@ -1273,6 +1274,7 @@ function GrooveUtils() {
           MIDI.Player.stop();
           root.midiEventCallbacks.loadMidiDataEvent(root.midiEventCallbacks.classRoot, false);
           MIDI.Player.start();
+          root.practiceTrackStarted?.(false);
           //  } else {
           // let midi.loop handle the repeat for us
           //MIDI.Player.stop();

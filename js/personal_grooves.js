@@ -198,8 +198,7 @@ export function installPersonalGrooves(writer, builtIns) {
         render();
       }
     }, 'Delete ' + item.name);
-    const load = button('Load', 'pg-load', () => loadItem(item), 'Load ' + item.name);
-    actions.append(load, update, remove);
+    actions.append(update, remove);
     top.append(details, actions); row.append(top);
     const tools = element('div', 'pg-row-tools');
     tools.append(button('Rename', 'pg-secondary', () => showEditor(row, 'Groove name', item.name, name => {

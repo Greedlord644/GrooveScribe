@@ -25,7 +25,7 @@
 // GrooveUtils and the drum-notation / MIDI constants come from groove_utils.js.
 // Vendored libraries (Midi, MIDI, Pablo, ShareButton) remain window globals
 // provided by the classic <script> tags loaded before this module.
-import { GrooveUtils } from './groove_utils.js';
+import { GrooveUtils } from './groove_utils.js?v=4';
 import {
   constant_ABC_HH_Accent,
   constant_ABC_HH_Close,
@@ -2425,6 +2425,16 @@ function GrooveWriter() {
       diverr = document.getElementById('diverr');
 
     var abc_source = document.getElementById('ABCsource').value;
+    // Keep metadata intact in the editor and export, but omit it from the
+    // focused rendering while practicing in fullscreen.
+    if (document.body.classList.contains('groove-focus-mode')) {
+      const headerEnd = abc_source.indexOf('\nK:');
+      if (headerEnd >= 0) {
+        abc_source = abc_source.slice(0, headerEnd)
+          .replace(/^(?:C:|P:|%%musicspace 20px).*\n?/gm, '')
+          .replace(/^T:.*$/gm, 'T:') + abc_source.slice(headerEnd);
+      }
+    }
     var svg_return = root.myGrooveUtils.renderABCtoSVG(abc_source);
 
     diverr.innerHTML = svg_return.error_html;
@@ -2851,6 +2861,7 @@ function GrooveWriter() {
         midiURL = createMidiUrlFromClickableUI('our_MIDI');
         root.myGrooveUtils.midiResetNoteHasChanged();
       }
+      root.myGrooveUtils.practiceCountIn = class_metronome_count_in_is_playing;
       root.myGrooveUtils.loadMIDIFromURL(midiURL);
       root.updateGrooveDBSource();
     };
