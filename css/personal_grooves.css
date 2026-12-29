@@ -1,0 +1,44 @@
+/* Personal groove dropdown and training navigation, GPL v2, 2026-12-29. */
+#stickControlAnchor { text-decoration: none; white-space: nowrap; }
+#grooveListWrapper.personal-groove-menu {
+  width: min(390px, calc(100vw - 20px));
+  height: auto;
+  max-height: calc(100dvh - 60px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 14px;
+  color: #24292c;
+  background: #f7f8f8;
+  border: 1px solid #c6cccf;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 6px 24px #0005;
+  font: 14px Lato, Arial, sans-serif;
+  z-index: 1200;
+}
+.pg-header { display: flex; align-items: center; justify-content: space-between; font-size: 19px; margin-bottom: 12px; }
+.personal-groove-menu button { font: inherit; cursor: pointer; border: 0; border-radius: 4px; padding: 8px 10px; }
+.pg-close { font-size: 24px !important; color: #4a5053; background: transparent; padding: 0 6px !important; }
+.pg-form { display: grid; gap: 7px; padding: 0 0 12px; border-bottom: 1px solid #d5dadc; }
+.pg-form label { font-weight: 700; }
+.pg-input-row { display: flex; gap: 6px; }
+.pg-input-row input { min-width: 0; flex: 1; padding: 8px; border: 1px solid #b8c2c7; border-radius: 4px; font: inherit; }
+.pg-primary { background: #2484c0; color: white; font-weight: 700 !important; white-space: nowrap; }
+.pg-update { background: #e2eff7; color: #155783; text-align: left; }
+.pg-status { margin: 8px 0; font-size: 13px; color: #315a70; }
+.pg-status:empty { display: none; }
+.pg-list { display: grid; gap: 6px; padding: 10px 0; }
+.pg-empty, .pg-footnote { color: #657079; font-size: 13px; margin: 5px 0; }
+.pg-row { display: flex; align-items: center; gap: 8px; background: #fff; padding: 7px 8px; border: 1px solid #d7dddf; border-radius: 6px; }
+.pg-row.pg-loaded { border-color: #2484c0; background: #edf7fc; }
+.pg-row-main { flex: 1; min-width: 0; }
+.pg-row-main .pg-open { display: block; width: 100%; background: transparent; text-align: left; font-weight: 700; color: #24292c; overflow-wrap: anywhere; padding: 0 0 3px; }
+.pg-row-main small { color: #62727e; }
+.pg-delete { background: transparent; color: #8d3434; font-size: 12px !important; }
+.pg-builtins { border-top: 1px solid #d5dadc; margin-top: 7px; }
+.pg-builtins summary { cursor: pointer; padding: 12px 0; font-weight: bold; }
+.pg-original { border: 1px solid #c6cccf; border-radius: 5px; overflow: hidden; }
+.pg-footnote { margin-top: 9px; }
+@media (max-width: 690px) {
+  #stickControlAnchor { margin-left: 2px; margin-right: 2px; }
+  #stickControlAnchor .fa { display: none; }
+}

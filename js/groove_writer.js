@@ -1,3 +1,4 @@
+// Modified 2026-12-29: persist Count-in and restore saved-groove display flags.
 // Javascript for the Groove Scribe HTML application
 // Groove Scribe is for drummers and helps create sheet music with an easy to use WYSIWYG groove editor.
 //
@@ -719,6 +720,7 @@ function GrooveWriter() {
     selectButton(document.getElementById(id));
 
     root.myGrooveUtils.midiNoteHasChanged(); // pretty likely the case
+    root.metronomeOptionsMenuSetSelectedState();
   };
 
   root.class_metronome_frequency = 0;
@@ -836,6 +838,7 @@ function GrooveWriter() {
     if (
       root.myGrooveUtils.getMetronomeSolo() ||
       class_metronome_auto_speed_up_active ||
+      class_metronome_count_in_active ||
       root.myGrooveUtils.getMetronomeOffsetClickStart() != '1'
     ) {
       // make menu look active
@@ -844,6 +847,22 @@ function GrooveWriter() {
       // inactive
       addOrRemoveKeywordFromClassById('metronomeOptionsAnchor', 'selected', false);
     }
+  };
+
+  root.setCountInEnabled = function (enabled) {
+    class_metronome_count_in_active = Boolean(enabled);
+    addOrRemoveKeywordFromClassById(
+      'metronomeOptionsContextMenuCountIn',
+      'menuChecked',
+      class_metronome_count_in_active
+    );
+    try {
+      localStorage.setItem('groovescribe.countIn.v1', String(class_metronome_count_in_active));
+    } catch (error) {
+      // The preference still works in this session if storage is unavailable.
+    }
+    root.myGrooveUtils.midiNoteHasChanged();
+    root.metronomeOptionsMenuSetSelectedState();
   };
 
   root.metronomeOptionsMenuPopupClick = function (option_type) {
@@ -882,24 +901,7 @@ function GrooveWriter() {
         break;
 
       case 'CountIn':
-        if (class_metronome_count_in_active) {
-          // just turn it off if it is on, don't show the configurator
-          class_metronome_count_in_active = false;
-          addOrRemoveKeywordFromClassById(
-            'metronomeOptionsContextMenuCountIn',
-            'menuChecked',
-            false
-          );
-          root.myGrooveUtils.setMetronomeCountIn(false);
-        } else {
-          class_metronome_count_in_active = true;
-          addOrRemoveKeywordFromClassById(
-            'metronomeOptionsContextMenuCountIn',
-            'menuChecked',
-            true
-          );
-          root.myGrooveUtils.setMetronomeCountIn(true);
-        }
+        root.setCountInEnabled(!class_metronome_count_in_active);
         break;
 
       case 'OffTheOne':
@@ -2824,6 +2826,11 @@ function GrooveWriter() {
 
     // load the groove from the URL data if it was passed in.
     set_Default_notes(window.location.search);
+    try {
+      root.setCountInEnabled(localStorage.getItem('groovescribe.countIn.v1') === 'true');
+    } catch (error) {
+      // Storage can be disabled; use the normal default.
+    }
 
     root.myGrooveUtils.midiEventCallbacks.loadMidiDataEvent = function (myroot, playStarting) {
       var midiURL;
@@ -3561,10 +3568,15 @@ function GrooveWriter() {
   function set_Default_notes(encodedURLData) {
     var myGrooveData = root.myGrooveUtils.getGrooveDataFromUrlString(encodedURLData);
 
+    var timeSigChanged =
+      class_num_beats_per_measure !== myGrooveData.numBeats ||
+      class_note_value_per_measure !== myGrooveData.noteValue;
     class_num_beats_per_measure = myGrooveData.numBeats; // TimeSigTop
     class_note_value_per_measure = myGrooveData.noteValue; // TimeSigBottom
 
     if (
+      timeSigChanged ||
+      myGrooveData.timeDivision !== class_time_division ||
       myGrooveData.notesPerMeasure != class_notes_per_measure ||
       class_number_of_measures != myGrooveData.numberOfMeasures
     ) {
@@ -3581,9 +3593,9 @@ function GrooveWriter() {
     setNotesFromABCArray('S', myGrooveData.snare_array, class_number_of_measures);
     setNotesFromABCArray('K', myGrooveData.kick_array, class_number_of_measures);
 
-    if (myGrooveData.showToms) root.showHideToms(true, true, true);
+    root.showHideToms(true, myGrooveData.showToms, true);
 
-    if (myGrooveData.showStickings) root.stickingsShowHide(true, true, true);
+    root.stickingsShowHide(true, myGrooveData.showStickings, true);
 
     document.getElementById('tuneTitle').value = myGrooveData.title;
 

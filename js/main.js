@@ -1,3 +1,4 @@
+// Modified 2026-12-29: initialize the personal groove library and practice navigation.
 // ES-module entry point for the Groove Scribe authoring app (index.html).
 //
 // Historically index.html loaded groove_writer/groove_utils/grooves as classic
@@ -10,6 +11,7 @@
 import { GrooveWriter } from './groove_writer.js';
 import { GrooveUtils } from './groove_utils.js';
 import { grooves } from './grooves.js';
+import { installPersonalGrooves } from './personal_grooves.js';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.
@@ -73,7 +75,14 @@ for (let m = 1; m <= myGrooveWriter.numberOfMeasures(); m++) {
 }
 fillContainer('measureContainer', gridHTML);
 
-fillContainer('grooveListWrapper', grooves.getGroovesAsHTML());
+installPersonalGrooves(myGrooveWriter, grooves);
+document.getElementById('stickControlAnchor')?.addEventListener('click', () => {
+  try {
+    sessionStorage.setItem('groovescribe.returnQuery.v1', window.location.search);
+  } catch (error) {
+    // The practice page can still return to the editor without storage.
+  }
+});
 
 // Initialize the notes/player once the page has fully loaded (matches the
 // original window.onload handler).
