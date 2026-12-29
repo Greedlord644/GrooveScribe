@@ -194,7 +194,8 @@ if (window.AudioContext || window.webkitAudioContext) (function () {
 		var source = ctx.createBufferSource();
 		sources[channel + "" + note] = source;
 		source.buffer = audioBuffers[instrument + "" + note];
-		source.connect(ctx.destination);
+		var output = root.practiceDestinationForNote ? root.practiceDestinationForNote(note, ctx) : ctx.destination;
+		source.connect(output);
 		///
 		if (ctx.createGain) { // firefox
 			source.gainNode = ctx.createGain();
@@ -202,7 +203,7 @@ if (window.AudioContext || window.webkitAudioContext) (function () {
 			source.gainNode = ctx.createGainNode();
 		}
 		var value = (velocity / 127) * (masterVolume / 127) * 2 - 1;
-		source.gainNode.connect(ctx.destination);
+		source.gainNode.connect(output);
 		source.gainNode.gain.value = Math.max(-1, value);
 		source.connect(source.gainNode);
 		if (source.noteOn) { // old api

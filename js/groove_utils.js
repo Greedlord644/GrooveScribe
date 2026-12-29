@@ -1091,11 +1091,13 @@ function GrooveUtils() {
     ) {
       global_current_midi_start_time = new Date();
       global_last_midi_update_time = 0;
+      root.backingBegin?.(false);
       MIDI.Player.resume();
     } else {
       MIDI.Player.ctx.resume();
       global_current_midi_start_time = new Date();
       global_last_midi_update_time = 0;
+      root.backingBegin?.(true);
       root.midiEventCallbacks.loadMidiDataEvent(root.midiEventCallbacks.classRoot, true);
       MIDI.Player.stop();
       MIDI.Player.loop(root.shouldMIDIRepeat || !!root.practiceShouldRepeat?.()); // set the loop parameter

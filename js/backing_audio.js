@@ -1,0 +1,233 @@
+import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL } from './constants.js';
+
+export const BUILTIN_TRACKS = Object.freeze([
+  { id: 'afterglow', name: 'Afterglow', genre: 'Modern Alternative Metal', bpm: 145, bars: 16, start: 0, url: 'audio/backing/afterglow.ogg' },
+  { id: 'fading-horizon', name: 'Fading Horizon', genre: 'Melancholic Alternative Rock', bpm: 145, bars: 16, start: 0, url: 'audio/backing/fading-horizon.ogg' },
+  { id: 'night-signal', name: 'Night Signal', genre: 'Atmospheric Electronic', bpm: 145, bars: 16, start: 0, url: 'audio/backing/night-signal.ogg' },
+]);
+
+export const loopLength = (bars, bpm) => bars * 4 * 60 / bpm;
+export const mod = (x, n) => ((x % n) + n) % n;
+export const trackBeats = (ms, bpm) => Math.round(ms * bpm / 60000 * 16) / 16;
+export const tempoRate = (bpm, native) => bpm / native;
+
+export class GrooveBackingClock {
+  begin(fresh = true) {
+    if (fresh || !this.started) {
+      this.beatBase = 0;
+      this.previousBeats = 0;
+      this.started = false;
+      this.pendingFresh = true;
+      this.resuming = false;
+    } else {
+      this.resuming = true;
+    }
+  }
+  batch({ requestedMs, offsetMs, durationMs, bpm, countIn }) {
+    if (countIn) {
+      this.beatBase = 0; this.previousBeats = 0; this.started = false;
+      return null;
+    }
+    if (!this.started || this.pendingFresh) {
+      this.beatBase = 0;
+      this.started = true;
+    } else if (requestedMs < 1 && !this.resuming) {
+      this.beatBase += this.previousBeats;
+    }
+    this.resuming = this.pendingFresh = false;
+    this.previousBeats = trackBeats(durationMs, bpm);
+    return this.beatBase + offsetMs * bpm / 60000;
+  }
+}
+
+function clampVolume(n) { return Math.min(1, Math.max(0, Number(n) || 0)); }
+function stopNode(node, at) { try { node.stop(at); } catch { /* already stopped */ } }
+
+export class BackingAudio {
+  constructor({ context, status, volumes }) {
+    this.context = context;
+    this.report = status;
+    this.volumes = volumes;
+    this.enabled = false;
+    this.cache = new Map();
+    this.failedTempos = new Set();
+    this.generation = 0;
+    this.active = null;
+    this.lastClock = null;
+  }
+  mixer(ctx = this.context()) {
+    if (!ctx?.createGain) return null;
+    if (this.ctx !== ctx) {
+      this.ctx = ctx;
+      this.buses = Object.fromEntries(['music', 'drums', 'click'].map(key => {
+        const gain = ctx.createGain();
+        gain.gain.value = this.volumes[key];
+        gain.connect(ctx.destination);
+        return [key, gain];
+      }));
+    }
+    return this.buses;
+  }
+  destinationFor(note, ctx) {
+    const buses = this.mixer(ctx);
+    if (!buses) return ctx.destination;
+    return note === constant_OUR_MIDI_METRONOME_1 || note === constant_OUR_MIDI_METRONOME_NORMAL ? buses.click : buses.drums;
+  }
+  setVolume(key, level) {
+    this.volumes[key] = clampVolume(level);
+    const bus = this.mixer()?.[key];
+    if (bus) {
+      bus.gain.cancelScheduledValues(this.ctx.currentTime);
+      bus.gain.setTargetAtTime(this.volumes[key], this.ctx.currentTime, .009);
+    }
+  }
+  setEnabled(on) {
+    this.enabled = on;
+    if (!on) this.silence();
+    else this.resync();
+  }
+  async load(track) {
+    const token = ++this.generation;
+    this.track = track;
+    this.buffer = null;
+    this.cache.clear();
+    this.failedTempos.clear();
+    this.pendingTempo = null;
+    this.worker?.terminate();
+    this.worker = null;
+    this.silence();
+    this.report('Loading backing track…');
+    try {
+      let ctx = this.context();
+      for (let i = 0; !ctx?.decodeAudioData && i < 50; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (token !== this.generation) return false;
+        ctx = this.context();
+      }
+      if (!ctx?.decodeAudioData) throw Error('Web Audio is not available.');
+      const bytes = track.file ? await track.file.arrayBuffer() : await fetch(track.url).then(r => {
+        if (!r.ok) throw Error('Audio download failed.');
+        return r.arrayBuffer();
+      });
+      const decoded = await ctx.decodeAudioData(bytes);
+      if (token !== this.generation) return false;
+      const start = Math.round(track.start * decoded.sampleRate);
+      const length = Math.round(loopLength(track.bars, track.bpm) * decoded.sampleRate);
+      if (start < 0 || start + length > decoded.length + 4) throw Error('The selected loop exceeds the audio file length.');
+      const buffer = ctx.createBuffer(Math.min(2, decoded.numberOfChannels), length, decoded.sampleRate);
+      for (let c = 0; c < buffer.numberOfChannels; c++) {
+        const dst = buffer.getChannelData(c);
+        dst.set(decoded.getChannelData(c).subarray(start, start + length));
+        if (track.file) {
+          const fade = Math.min(Math.round(buffer.sampleRate * .004), length >> 1);
+          for (let j = 0; j < fade; j++) { const w = j / fade; dst[j] *= w; dst[length - 1 - j] *= w; }
+        }
+      }
+      this.buffer = buffer;
+      this.report(track.name + ' · ' + track.bpm + ' BPM · ' + track.bars + ' bars');
+      this.resync();
+      return true;
+    } catch (error) {
+      if (token === this.generation) this.report(String(error.message || error), true);
+      return false;
+    }
+  }
+  prepare(bpm) {
+    if (!this.buffer || !this.track || !Number.isFinite(bpm) || bpm <= 0 ||
+        this.cache.has(bpm) || this.failedTempos.has(bpm) || this.track.bpm === bpm || this.pendingTempo === bpm) return;
+    const ratio = bpm / this.track.bpm;
+    // Very large changes sound unnatural; outside this range use varispeed,
+    // preserving synchronization rather than promising transparent audio.
+    if (ratio < .5 || ratio > 2 || typeof Worker === 'undefined') return;
+    const length = Math.round(this.buffer.sampleRate * loopLength(this.track.bars, bpm));
+    if (length > this.buffer.sampleRate * 150) return;
+    this.worker?.terminate();
+    const token = this.generation;
+    let worker;
+    try {
+      worker = new Worker(new URL('./backing_stretch_worker.js', import.meta.url), { type: 'module' });
+    } catch { return; }
+    this.worker = worker;
+    this.pendingTempo = bpm;
+    worker.onmessage = ({ data }) => {
+      worker.terminate();
+      if (this.worker !== worker || token !== this.generation) return;
+      this.worker = null; this.pendingTempo = null;
+      if (!data.channels) { this.failedTempos.add(bpm); return; }
+      const ctx = this.context();
+      if (!ctx) return;
+      const buffer = ctx.createBuffer(data.channels.length, data.channels[0].length, this.buffer.sampleRate);
+      data.channels.forEach((samples, c) => buffer.copyToChannel(samples, c));
+      this.cache.set(bpm, buffer);
+      while (this.cache.size > 3) this.cache.delete(this.cache.keys().next().value);
+      this.resync();
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      if (this.worker === worker) { this.worker = null; this.pendingTempo = null; this.failedTempos.add(bpm); }
+    };
+    const channels = Array.from({ length: this.buffer.numberOfChannels }, (_, c) => this.buffer.getChannelData(c).slice());
+    worker.postMessage({ channels, sampleRate: this.buffer.sampleRate, length }, channels.map(c => c.buffer));
+  }
+  // Called using the same musical/audio clock as the drum scheduler. The loop
+  // phase is in quarter-note beats, not wall-clock seconds or repetitions.
+  sync(ctx, when, beat, bpm) {
+    if (!ctx?.createBufferSource || !(bpm > 0)) return;
+    this.lastClock = { ctx, when, beat, bpm };
+    if (!this.enabled || !this.buffer) return;
+    this.prepare(bpm);
+    const buses = this.mixer(ctx);
+    const beats = this.track.bars * 4;
+    const target = mod(beat, beats);
+    const buffer = this.cache.get(bpm) || this.buffer;
+    const rate = buffer.duration / (beats * 60 / bpm);
+    const active = this.active;
+    if (active && active.buffer === buffer && active.bpm === bpm) {
+      const predicted = mod(active.beat + (when - active.when) * bpm / 60, beats);
+      const distance = Math.min(mod(predicted - target, beats), mod(target - predicted, beats));
+      // Crossfade onto the true phase when the old MIDI player's JS boundary
+      // callback drifts by an audible amount; no cumulative drift.
+      if (distance * 60 / bpm < .020) return;
+    }
+    const at = Math.max(when, ctx.currentTime + .001);
+    const phase = mod(target + (at - when) * bpm / 60, beats);
+    const node = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    node.buffer = buffer;
+    node.loop = true;
+    node.loopStart = 0; node.loopEnd = buffer.duration;
+    node.playbackRate.value = rate;
+    node.connect(gain); gain.connect(buses.music);
+    const fade = .008;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(1, at + fade);
+    node.start(at, phase / beats * buffer.duration);
+    node.onended = () => { node.disconnect(); gain.disconnect(); };
+    this.active = { node, gain, buffer, bpm, beat: phase, when: at };
+    if (active) {
+      active.gain.gain.cancelScheduledValues(at);
+      active.gain.gain.setValueAtTime(1, at);
+      active.gain.gain.linearRampToValueAtTime(0, at + fade);
+      stopNode(active.node, at + fade + .002);
+    }
+    const shifted = Math.abs(rate - 1) > .001;
+    this.report(this.track.name + ' · ' + bpm + ' BPM' + (shifted ? ' · tempo processing / varispeed' : ' · synchronized'));
+  }
+  resync() {
+    const clock = this.lastClock;
+    if (!clock || !this.enabled || !this.buffer) return;
+    const when = Math.max(clock.when, clock.ctx.currentTime + .004);
+    const beat = clock.beat + (when - clock.when) * clock.bpm / 60;
+    this.sync(clock.ctx, when, beat, clock.bpm);
+  }
+  silence() {
+    const active = this.active;
+    if (!active) return;
+    const at = this.ctx.currentTime;
+    active.gain.gain.cancelScheduledValues(at);
+    active.gain.gain.setValueAtTime(0, at);
+    stopNode(active.node, at);
+    this.active = null;
+  }
+  stop() { this.lastClock = null; this.silence(); }
+}

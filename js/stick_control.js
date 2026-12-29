@@ -1,4 +1,5 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
+import { installBackingTracks } from './backing_ui.js?v=1';
 import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=3';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
@@ -40,6 +41,9 @@ let sourceHandles = new Set();
 let intervalId = null;
 let frameId = null;
 let tempo = 80;
+const backing = installBackingTracks({ button: $('sc-music'), getTempo: () => tempo, scope: 'stick' });
+let backingBeat = 0;
+
 let generation = 0;
 let frequency = 0;
 let accumulated = 0;
@@ -59,6 +63,7 @@ function updateTempo(value, manual = true) {
   slider.value = String(tempo);
   write(tempoKey, tempo);
   if (manual) scheduledTempo = tempo;
+  backing.prepareTempo(tempo);
 }
 let returnQuery = '';
 try { returnQuery = sessionStorage.getItem('groovescribe.returnQuery.v1') || ''; } catch { /* no storage */ }
@@ -249,6 +254,11 @@ function schedule() {
     if (cursor.countIn > 0) {
       playSample(cursor.countIn === 4 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
     } else {
+      // Use the very same scheduled note timestamp. The music's phase follows
+      // the eighth-note cursor even during a tempo change or an exercise jump.
+      try { backing.controller.sync(globalThis.MIDI.Player?.ctx, nextAt, backingBeat, scheduledTempo); }
+      catch (error) { backing.controller.report('Backing track error: ' + error.message, true); }
+      backingBeat += .5;
       if (!solo.checked) playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
       if (shouldClick(frequency, cursor.note)) {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
@@ -278,6 +288,8 @@ function tick() {
   frameId = requestAnimationFrame(tick);
 }
 function cancelPlayback() {
+  backing.controller.stop();
+  backingBeat = 0;
   generation++;
   starting = false;
   if (startedAt !== null) accumulated = elapsed();
@@ -403,7 +415,7 @@ document.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (event.code !== 'Space' || event.repeat || speedDialog.open ||
+  if (event.code !== 'Space' || event.repeat || speedDialog.open || backing.dialog.open ||
     event.target.matches('input[type="number"], input[type="text"], textarea, select, [contenteditable="true"]')) return;
   event.preventDefault();
   if (running || starting) pause(); else void start();

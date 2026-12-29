@@ -212,6 +212,8 @@ var startAudio = function (currentTime, fromCache) {
 		root.data = root.replayer.getData();
 		root.endTime = getLength();
 	}
+	var requestedTime = currentTime;
+	var backingNotified = false;
 	var note;
 	var offset = 0;
 	var messages = 0;
@@ -240,7 +242,17 @@ var startAudio = function (currentTime, fromCache) {
 		currentTime = queuedTime - offset;
 		var event = data[n][0].event;
 		if (event.type !== "channel") continue;
-		var channel = event.channel;
+        // Optional practice transport: the backing loop follows the actual
+        // audio batch origin, including internal repeats, reloads and resumes.
+        if (!backingNotified && root.onBackingBatch) {
+            backingNotified = true;
+            try {
+                root.onBackingBatch({ ctx: ctx, when: ctx.currentTime,
+                    requestedMs: requestedTime, offsetMs: offset,
+                    durationMs: root.endTime, bpm: root.BPM, fromCache: !!fromCache });
+            } catch (error) { console.warn("Backing track synchronization", error); }
+        }
+        var channel = event.channel;
 		switch (event.subtype) {
 			case 'noteOn':
 				if (MIDI.channels[channel].mute) break;
