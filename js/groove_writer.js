@@ -1867,17 +1867,34 @@ function GrooveWriter() {
 
   root.MIDISaveAs = function () {
     const { bytes, warnings } = createMidiUrlFromClickableUI('general_MIDI');
-    if (warnings.length) window.alert(warnings.join('\n'));
     const title = document.getElementById('tuneTitle').value.trim() || 'groove';
     const filename = title.replace(/[\\/:*?"<>|]/g, '_') + '.mid';
-    const url = URL.createObjectURL(new Blob([bytes], {type: 'audio/midi'}));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    function download() {
+      const url = URL.createObjectURL(new Blob([bytes], {type: 'audio/midi'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    if (!warnings.length) {
+      download();
+      return;
+    }
+    // A non-blocking informational dialog keeps the download attached to a
+    // real user gesture, avoiding browser restrictions after native alerts.
+    const dialog = document.getElementById('midiExportWarningDialog');
+    document.getElementById('midiExportWarningText').textContent = warnings.join('\n\n');
+    document.getElementById('midiExportWarningOk').onclick = () => {
+      dialog.close();
+      download();
+    };
+    dialog.onkeydown = event => {
+      if (event.code === 'Space' || event.key === ' ') event.stopPropagation();
+    };
+    dialog.showModal();
   };
 
   // creates a grooveData class from the clickable UI elements of the page

@@ -20,7 +20,7 @@
   font-variant-numeric: tabular-nums;
 }
 #timedPlayTime[hidden] { display: none; }
-#grooveTimeDialog {
+#grooveTimeDialog, #midiExportWarningDialog {
   border: 1px solid #9a9a9a;
   border-radius: 8px;
   padding: 22px;
@@ -29,9 +29,9 @@
   background: #fff;
   box-shadow: 0 6px 24px #0005;
 }
-#grooveTimeDialog::backdrop { background: #0007; }
-#grooveTimeDialog h2 { font-size: 20px; margin: 0 0 16px; }
-#grooveTimeDialog p { font-size: 14px; color: #555; margin: 12px 0 20px; }
+#grooveTimeDialog::backdrop, #midiExportWarningDialog::backdrop { background: #0007; }
+#grooveTimeDialog h2, #midiExportWarningDialog h2 { font-size: 20px; margin: 0 0 16px; }
+#grooveTimeDialog p, #midiExportWarningDialog p { font-size: 14px; color: #555; margin: 12px 0 20px; }
 #grooveMinutes { font: inherit; margin-left: 14px; padding: 7px; width: 80px; }
 .practice-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .practice-dialog-actions button { padding: 7px 10px; font: inherit; cursor: pointer; border: 1px solid #aaa; border-radius: 4px; background: #f5f5f5; }
@@ -70,3 +70,7 @@ body.groove-focus-mode { background: #393939; min-height: 100vh; height: auto; }
 .groove-focus-mode #musicalInput { padding-bottom: 12px; }
 .groove-focus-mode #RightHandContent .svgTarget svg { width: 100%; margin: 0; }
 .groove-focus-mode #totalPlayTime, .groove-focus-mode #timedPlayTime { display: none !important; }
+
+#midiExportWarningDialog { width: min(390px, calc(100vw - 60px)); }
+#midiExportWarningText { white-space: pre-line; line-height: 1.5; }
+#midiExportWarningOk { background: #404040; color: white; border-color: #404040; }
