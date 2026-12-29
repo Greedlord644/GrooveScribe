@@ -16,7 +16,6 @@ const speedSettings = $('sc-speed-settings');
 const speedDialog = $('sc-speed-dialog');
 const speedAmount = $('sc-speed-amount');
 const fullscreenButton = $('sc-fullscreen');
-const exerciseMenu = $('sc-exercises');
 const countIn = $('sc-count-in');
 const leftColumn = $('sc-left'), rightColumn = $('sc-right');
 const score = $('sc-current-score');
@@ -166,8 +165,6 @@ for (const [index, pattern] of EXERCISES.entries()) {
     '</span><span class="sc-card-state"></span></div>' + notation(pattern);
   card.addEventListener('click', () => {
     selectExercise(mode, index);
-    exerciseMenu.open = false;
-    window.scrollTo(0, 0);
   });
   (index < 12 ? leftColumn : rightColumn).append(card);
   cards.push(card);
