@@ -42,3 +42,27 @@
   #stickControlAnchor { margin-left: 2px; margin-right: 2px; }
   #stickControlAnchor .fa { display: none; }
 }
+
+/* Library management: compact controls, grouped rows and one-version undo. */
+#grooveListWrapper.personal-groove-menu { width: min(475px, calc(100vw - 20px)); }
+.pg-row { display: grid; gap: 7px; padding: 9px; }
+.pg-row-top, .pg-actions, .pg-row-tools, .pg-group-header { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pg-row-top { justify-content: space-between; }
+.pg-actions { flex-shrink: 0; }
+.personal-groove-menu .pg-update { background: #245c79; color: white; font-weight: 700; font-size: 13px; padding: 7px 11px; }
+.personal-groove-menu .pg-update:hover:not(:disabled) { background: #17445f; }
+.personal-groove-menu button:disabled { background: #e6eaed; color: #78838b; cursor: not-allowed; }
+.pg-row-main .pg-date { display: block; color: #78858b; font-size: 11px; margin-top: 2px; }
+.pg-row-tools { flex-wrap: wrap; }
+.personal-groove-menu .pg-secondary, .personal-groove-menu .pg-undo { background: #f2f5f6; border: 1px solid #c8d1d6; color: #304d5d; font-size: 12px; padding: 5px 8px; }
+.personal-groove-menu .pg-undo { color: #7a4d11; background: #fff3da; border-color: #e9ca91; font-weight: bold; }
+.pg-group-header { flex-wrap: wrap; justify-content: space-between; }
+.pg-group-header > strong { flex: 1; }
+.pg-group { border: 1px solid #c4d2da; border-radius: 6px; background: #eef3f6; padding: 6px; }
+.personal-groove-menu .pg-group-toggle { flex: 1; min-width: 90px; text-align: left; color: #273f4d; background: transparent; font-weight: 700; overflow-wrap: anywhere; padding: 7px 5px; }
+.pg-group-members { display: grid; gap: 6px; margin-top: 5px; }
+.pg-section-label { color: #616d75; font-weight: 700; font-size: 12px; margin: 8px 0 0; }
+.pg-editor { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; padding: 6px; background: #e8f0f4; border-radius: 4px; }
+.pg-editor input, .pg-editor select { min-width: 100px; flex: 1; padding: 7px; border: 1px solid #b8c2c7; border-radius: 4px; font: inherit; }
+.pg-editor input[hidden] { display: none; }
+.personal-groove-menu .pg-order { padding: 4px 8px; }

@@ -1,5 +1,5 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds } from './stick_control_data.js';
+import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, formatElapsed } from './stick_control_data.js?v=2';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,14 +9,23 @@ const bpmInput = $('sc-bpm');
 const slider = $('sc-tempo-slider');
 const allButton = $('sc-all');
 const loopButton = $('sc-loop');
-const click = $('sc-click');
+const frequencyButtons = [...document.querySelectorAll('[data-frequency]')];
+const solo = $('sc-solo');
+const speedUp = $('sc-speed-up');
+const speedSettings = $('sc-speed-settings');
+const speedDialog = $('sc-speed-dialog');
+const speedAmount = $('sc-speed-amount');
+const speedInterval = $('sc-speed-interval');
+const speedKeep = $('sc-speed-keep');
 const countIn = $('sc-count-in');
-const library = $('sc-library');
+const leftColumn = $('sc-left'), rightColumn = $('sc-right');
 const score = $('sc-current-score');
 const status = $('sc-status');
 const tempoKey = 'groovescribe.stickTempo.v1';
 const countInKey = 'groovescribe.countIn.v1';
 const clickKey = 'groovescribe.stickClick.v1';
+const frequencyKey = 'groovescribe.stickClickFrequency.v2';
+const speedKey = 'groovescribe.stickSpeedSettings.v1';
 const cards = [];
 let mode = 'all';
 let chosen = 0;
@@ -34,16 +43,22 @@ let intervalId = null;
 let frameId = null;
 let tempo = 80;
 let generation = 0;
+let frequency = 0;
+let accumulated = 0;
+let startedAt = null;
+let speedBase = 80;
+let speedBaseElapsed = 0;
 
 function read(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function write(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* session only */ } }
 function setStatus(message, error = false) { status.textContent = message; status.dataset.error = String(error); }
-function clampTempo(value) { const n = Number(value); return Number.isFinite(n) ? Math.min(300, Math.max(20, Math.round(n))) : tempo; }
-function updateTempo(value) {
+function clampTempo(value) { const n = Number(value); return Number.isFinite(n) ? Math.min(300, Math.max(30, Math.round(n))) : tempo; }
+function updateTempo(value, manual = true) {
   tempo = clampTempo(value);
   bpmInput.value = String(tempo);
   slider.value = String(tempo);
   write(tempoKey, tempo);
+  if (manual) resetSpeedBase();
 }
 let returnQuery = '';
 try { returnQuery = sessionStorage.getItem('groovescribe.returnQuery.v1') || ''; } catch { /* no storage */ }
@@ -52,7 +67,35 @@ const previous = new URLSearchParams(returnQuery);
 const savedTempo = read(tempoKey);
 updateTempo(savedTempo || previous.get('Tempo') || 80);
 countIn.checked = read(countInKey) === 'true';
-click.checked = read(clickKey) === 'true' || (read(clickKey) === null && Number(previous.get('MetronomeFreq')) > 0);
+function setFrequency(value) {
+  frequency = [0,4,8].includes(Number(value)) ? Number(value) : 0;
+  if (!frequency) solo.checked = false;
+  frequencyButtons.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.frequency) === frequency)));
+  write(frequencyKey, frequency);
+}
+const savedFrequency = read(frequencyKey);
+setFrequency(savedFrequency ?? (read(clickKey) === 'true' ? 4 : read(clickKey) === 'false' ? 0 : Number(previous.get('MetronomeFreq')) === 8 ? 8 : Number(previous.get('MetronomeFreq')) > 0 ? 4 : 0));
+try {
+  const settings = JSON.parse(read(speedKey) || '{}');
+  speedAmount.value = settings.amount ?? 5;
+  speedInterval.value = settings.interval ?? 2;
+  speedKeep.checked = settings.keep ?? true;
+} catch { /* use defaults */ }
+function elapsed(at = clock()) {
+  return accumulated + (startedAt === null ? 0 : Math.max(0, at - startedAt));
+}
+function showElapsed() {
+  const time = formatElapsed(elapsed());
+  if ($('sc-elapsed').textContent !== time) $('sc-elapsed').textContent = time;
+}
+function resetSpeedBase() { speedBase = tempo; speedBaseElapsed = elapsed(); }
+function updateSpeedSettings() {
+  $('sc-amount-output').textContent = speedAmount.value;
+  $('sc-interval-output').textContent = speedInterval.value;
+  write(speedKey, JSON.stringify({amount: Number(speedAmount.value), interval: Number(speedInterval.value), keep: speedKeep.checked}));
+  resetSpeedBase();
+}
+updateSpeedSettings();
 
 function notation(pattern) {
   const x = (n) => 28 + n * 38 + (n >= 8 ? 12 : 0);
@@ -83,7 +126,7 @@ for (const [index, pattern] of EXERCISES.entries()) {
   card.innerHTML = '<div class="sc-card-heading"><span>Exercise ' + (index + 1) +
     '</span><span class="sc-card-state"></span></div>' + notation(pattern);
   card.addEventListener('click', () => selectMode('loop', index));
-  library.append(card);
+  (index < 12 ? leftColumn : rightColumn).append(card);
   cards.push(card);
 }
 
@@ -104,6 +147,13 @@ function showCursor(cursor, highlight) {
     score.innerHTML = notation(EXERCISES[exercise]);
     $('sc-exercise').innerHTML = 'Exercise ' + (exercise + 1) + ' <span>/ 24</span>';
   }
+  const upcoming = nextExercise(mode, exercise);
+  const nextScore = $('sc-next-score');
+  if (nextScore.dataset.exercise !== String(upcoming)) {
+    nextScore.dataset.exercise = String(upcoming);
+    nextScore.innerHTML = notation(EXERCISES[upcoming]);
+  }
+  $('sc-next-title').textContent = 'Exercise ' + (upcoming + 1) + (mode === 'loop' ? ' · Repeat' : '');
   $('sc-repeat').textContent = mode === 'all' ? repetition + ' / ' + REPETITIONS : repetition + ' / ∞';
   if (currentNote >= 0) {
     score.querySelector('[data-note="' + currentNote + '"]')?.classList.remove('is-playing');
@@ -123,10 +173,8 @@ function showCursor(cursor, highlight) {
       }
     }
   }
-  $('sc-progress-bar').style.width = currentNote < 0 ? '0%' : ((currentNote + 1) / NOTES_PER_EXERCISE * 100) + '%';
-  $('sc-note-count').textContent = cursor.countIn > 0
-    ? 'Count-in · ' + (5 - cursor.countIn) + ' / 4'
-    : currentNote < 0 ? 'Ready · 2 bars' : 'Note ' + (note + 1) + ' / 16';
+  $('sc-countdown').textContent = highlight && cursor.countIn > 0
+    ? 'Count-in · ' + (5 - cursor.countIn) + ' / 4' : '';
 }
 
 function clock() {
@@ -158,8 +206,15 @@ function schedule() {
     if (cursor.countIn > 0) {
       playSample(cursor.countIn === 4 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
     } else {
-      playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
-      if (click.checked && cursor.note % 2 === 0) {
+      // Original Groove Scribe ramps tempo at groove boundaries. Match that
+      // behavior at each complete two-bar repetition, never mid-pattern.
+      if (speedUp.checked && cursor.note === 0) {
+        const target = speedUpTempo(speedBase, elapsed(nextAt) - speedBaseElapsed,
+          Number(speedAmount.value), Number(speedInterval.value), speedKeep.checked);
+        if (target !== tempo) updateTempo(target, false);
+      }
+      if (!solo.checked) playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
+      if (shouldClick(frequency, cursor.note)) {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
@@ -177,11 +232,14 @@ function displayDue() {
 function tick() {
   if (!running) return;
   displayDue();
+  showElapsed();
   frameId = requestAnimationFrame(tick);
 }
 function cancelPlayback() {
   generation++;
   starting = false;
+  if (startedAt !== null) accumulated = elapsed();
+  startedAt = null;
   running = false;
   clearInterval(intervalId);
   cancelAnimationFrame(frameId);
@@ -199,6 +257,9 @@ function reset() {
   cancelPlayback();
   scheduled = [];
   fresh = true;
+  accumulated = 0;
+  showElapsed();
+  resetSpeedBase();
   nextCursor = startCursor(mode, chosen, false);
   showCursor(nextCursor, false);
   play.textContent = ready ? '▶ Play' : 'Loading sounds…';
@@ -208,14 +269,17 @@ function reset() {
 function pause() {
   if (running) {
     displayDue();
-    // Resume exactly from the next note that has not sounded.
+    // Use the next unsounded note, then rewind only to its bar's first beat.
     if (scheduled.length) nextCursor = scheduled[0].cursor;
+    nextCursor = resumeCursor(nextCursor, false);
   }
   cancelPlayback();
   scheduled = [];
   play.textContent = '▶ Resume';
   play.disabled = !ready;
-  setStatus('Paused · resume continues from the next note');
+  if (nextCursor) showCursor(nextCursor, false);
+  showElapsed();
+  setStatus('Paused · resume from the beginning of the bar');
 }
 async function start() {
   if (!ready || running || starting) return;
@@ -227,11 +291,14 @@ async function start() {
     if (fresh) {
       nextCursor = startCursor(mode, chosen, countIn.checked);
       fresh = false;
+    } else {
+      nextCursor = resumeCursor(nextCursor, countIn.checked);
     }
     scheduled = [];
     running = true;
     starting = false;
     nextAt = clock() + 0.06;
+    startedAt = clock();
     play.textContent = '❚❚ Pause';
     setStatus(mode === 'all' ? 'Playing all 24 exercises · 20 repetitions per exercise' : 'Looping exercise ' + (chosen + 1));
     schedule();
@@ -259,12 +326,22 @@ loopButton.addEventListener('click', () => selectMode('loop', currentExercise < 
 bpmInput.addEventListener('change', () => updateTempo(bpmInput.value));
 slider.addEventListener('input', () => updateTempo(slider.value));
 countIn.addEventListener('change', () => write(countInKey, countIn.checked));
-click.addEventListener('change', () => write(clickKey, click.checked));
+frequencyButtons.forEach(button => button.addEventListener('click', () => setFrequency(button.dataset.frequency)));
+solo.addEventListener('change', () => { if (solo.checked && !frequency) setFrequency(4); });
+$('sc-down').addEventListener('click', () => updateTempo(tempo - 1));
+$('sc-up').addEventListener('click', () => updateTempo(tempo + 1));
+speedUp.addEventListener('change', () => {
+  speedSettings.hidden = !speedUp.checked;
+  resetSpeedBase();
+  if (speedUp.checked) speedDialog.showModal();
+});
+speedSettings.addEventListener('click', () => speedDialog.showModal());
+[speedAmount, speedInterval, speedKeep].forEach(input => input.addEventListener('input', updateSpeedSettings));
 document.addEventListener('keydown', (event) => {
-  if (event.code === 'Space' && !event.repeat && !event.target.matches('button, input, a')) {
-    event.preventDefault();
-    if (running || starting) pause(); else void start();
-  }
+  if (event.code !== 'Space' || event.repeat || speedDialog.open ||
+    event.target.matches('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return;
+  event.preventDefault();
+  if (running || starting) pause(); else void start();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (running || starting)) pause(); });
 window.addEventListener('pagehide', cancelPlayback);

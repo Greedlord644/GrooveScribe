@@ -33,3 +33,32 @@ describe('Stick Control practice sequence', () => {
     expect(eighthNoteSeconds(120)).toBe(0.25);
   });
 });
+
+describe('practice controls', () => {
+  it('resumes at the beginning of the current bar and counts in again', async () => {
+    const { resumeCursor } = await import('../js/stick_control_data.js');
+    expect(resumeCursor({exercise: 12, repetition: 17, note: 13, countIn: 0}, true))
+      .toEqual({exercise: 12, repetition: 17, note: 8, countIn: 4});
+    expect(resumeCursor({exercise: 12, repetition: 17, note: 4, countIn: 0}, false))
+      .toEqual({exercise: 12, repetition: 17, note: 0, countIn: 0});
+  });
+  it('previews the next exercise, wraps, and stays in the selected loop', async () => {
+    const { nextExercise } = await import('../js/stick_control_data.js');
+    expect(nextExercise('all', 0)).toBe(1);
+    expect(nextExercise('all', 23)).toBe(0);
+    expect(nextExercise('loop', 7)).toBe(7);
+  });
+  it('clicks quarters or eighths as selected, and never when off', async () => {
+    const { shouldClick } = await import('../js/stick_control_data.js');
+    expect([0,1,2,3].map(n => shouldClick(4,n))).toEqual([true,false,true,false]);
+    expect([0,1,2,3].map(n => shouldClick(8,n))).toEqual([true,true,true,true]);
+    expect(shouldClick(0,0)).toBe(false);
+  });
+  it('ramps gradually, caps a one-shot increase, and never exceeds 300 BPM', async () => {
+    const { speedUpTempo, formatElapsed } = await import('../js/stick_control_data.js');
+    expect(speedUpTempo(80, 60, 10, 2, true)).toBe(85);
+    expect(speedUpTempo(80, 300, 10, 2, false)).toBe(90);
+    expect(speedUpTempo(295, 120, 10, 2, true)).toBe(300);
+    expect(formatElapsed(125.98)).toBe('2:05');
+  });
+});

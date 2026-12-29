@@ -81,3 +81,50 @@ main { max-width: 1180px; margin: auto; padding: 18px 16px 36px; }
   #sc-tempo-slider { max-width: 75px; }
 }
 @media (max-height: 520px) { .sc-console { position: static; } }
+
+/* Practice controls and the preview use space efficiently on a desktop. */
+.sc-toolbar { column-gap: 20px; row-gap: 10px; }
+.sc-tempo { flex: 1 1 420px; }
+#sc-bpm { width: 66px; }
+#sc-tempo-slider { max-width: none; flex: 1; min-width: 150px; width: 280px; }
+.sc-tempo-step { padding: 6px 10px; min-width: 32px; }
+.sc-elapsed { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 55px; margin-left: 4px; }
+.sc-toggles { gap: 12px; }
+.sc-control-label { color: var(--muted); font-size: 13px; font-weight: 700; margin-right: 5px; }
+.sc-metronome { display: flex; align-items: center; gap: 0; white-space: nowrap; }
+.sc-metronome button { font-size: 13px; padding: 7px 11px; border-radius: 0; margin-left: -1px; }
+.sc-metronome button:first-of-type { border-radius: 5px 0 0 5px; }
+.sc-metronome button:last-of-type { border-radius: 0 5px 5px 0; }
+.sc-metronome button[aria-pressed="true"] { background: #345b70; color: #fff; }
+.sc-speed-settings { padding: 5px 9px; font-size: 12px; }
+.sc-current { padding: 10px 16px 6px; position: relative; }
+.sc-current-score { max-width: 840px; margin-top: 2px; }
+.sc-countdown { text-align: center; min-height: 20px; font: 700 14px Lato, Arial, sans-serif; color: #155878; }
+.sc-next { margin-top: 8px; padding: 7px 12px 4px; border: 1px solid #d5dfe3; background: #f7f9fa; border-radius: 7px; display: flex; gap: 14px; align-items: center; }
+.sc-next-heading { flex: 0 0 120px; }
+.sc-next-heading .sc-label { display: block; margin-bottom: 5px; font-size: 11px; }
+.sc-next-heading strong { font-size: 15px; }
+.sc-next-score { max-width: 700px; flex: 1; min-width: 0; opacity: .8; }
+.sc-library { align-items: start; }
+.sc-column { display: grid; gap: 10px; min-width: 0; }
+.sc-exercise-card { width: 100%; }
+#sc-speed-dialog { width: min(440px, calc(100vw - 24px)); border: 1px solid #b7cbd4; border-radius: 10px; color: var(--ink); padding: 22px; box-shadow: 0 8px 40px #0004; }
+#sc-speed-dialog::backdrop { background: #142a39aa; }
+.sc-speed-form { display: grid; gap: 12px; }
+.sc-speed-form h2, .sc-speed-form p { margin: 0; }
+.sc-speed-form p { font-size: 17px; }
+.sc-speed-range { display: grid; gap: 6px; font-weight: 700; }
+.sc-speed-range input, .sc-speed-keep input { accent-color: var(--blue); }
+.sc-speed-keep { display: flex; align-items: center; gap: 7px; }
+.sc-speed-form button { justify-self: end; }
+@media (min-width: 761px) { .sc-library { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .sc-tempo { flex-basis: 100%; }
+  #sc-tempo-slider { min-width: 100px; }
+  .sc-next { display: block; padding: 5px 7px; }
+  .sc-next-heading { display: flex; align-items: center; gap: 8px; }
+  .sc-next-heading .sc-label { margin: 0; }
+  .sc-next-score { overflow-x: auto; }
+  .sc-next-score .sc-notation { min-width: 430px; }
+}
+@media (max-width: 760px) and (max-height: 700px) { .sc-console { position: static; } }

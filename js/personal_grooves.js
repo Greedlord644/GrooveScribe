@@ -1,22 +1,21 @@
-// Custom personal groove library for Groove Scribe. GPL v2; added 2026-12-29.
+// Custom personal groove library for Groove Scribe. GPL v2.
+import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove } from './personal_groove_data.js?v=2';
+
 const STORAGE_KEY = 'groovescribe.personalGrooves.v1';
+const makeId = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
+const now = () => new Date().toISOString();
+const sameName = (a,b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 
-function readLibrary() {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return [];
-  const items = JSON.parse(raw);
-  if (!Array.isArray(items)) throw new Error('Invalid groove library');
-  return items.filter(
-    (item) => item && typeof item.id === 'string' && typeof item.name === 'string' &&
-      typeof item.query === 'string' && item.query.startsWith('?')
-  );
+function element(tag, className, label) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (label !== undefined) el.textContent = label;
+  return el;
 }
-
-function button(label, className, handler) {
-  const el = document.createElement('button');
+function button(label, className, handler, accessibleLabel = label) {
+  const el = element('button', className, label);
   el.type = 'button';
-  el.textContent = label;
-  el.className = className;
+  el.setAttribute('aria-label', accessibleLabel);
   el.addEventListener('click', handler);
   return el;
 }
@@ -29,164 +28,251 @@ export function installPersonalGrooves(writer, builtIns) {
     '<div class="pg-header"><strong>My Grooves</strong><button type="button" class="pg-close" aria-label="Close Grooves">×</button></div>' +
     '<form class="pg-form"><label for="pg-name">Save current groove</label>' +
     '<div class="pg-input-row"><input id="pg-name" maxlength="100" placeholder="Groove name" required autocomplete="off">' +
-    '<button type="submit" class="pg-primary">Save new</button></div>' +
-    '<button type="button" class="pg-update" hidden>Update loaded groove</button></form>' +
+    '<button type="submit" class="pg-primary">Save new</button></div></form>' +
     '<p class="pg-status" role="status" aria-live="polite"></p>' +
     '<div class="pg-list" aria-label="My saved grooves"></div>' +
     '<details class="pg-builtins"><summary>Groove Scribe Grooves</summary><div class="pg-original"></div></details>' +
     '<p class="pg-footnote">Saved on this browser and device.</p>';
 
   menu.querySelector('.pg-original').innerHTML = builtIns.getGroovesAsHTML();
-  const form = menu.querySelector('.pg-form');
-  const input = menu.querySelector('#pg-name');
-  const list = menu.querySelector('.pg-list');
-  const status = menu.querySelector('.pg-status');
-  const update = menu.querySelector('.pg-update');
-  let loadedId = null;
-  let items = [];
-  let storageOK = true;
+  const form = menu.querySelector('.pg-form'), input = menu.querySelector('#pg-name');
+  const list = menu.querySelector('.pg-list'), status = menu.querySelector('.pg-status');
+  let loadedId = null, library = { items: [], groups: [] }, storageOK = true;
+  const openGroups = new Set();
   const close = () => writer.myGrooveUtils.hideContextMenu(menu);
-  const notify = (message) => { status.textContent = message; };
+  const notify = message => { status.textContent = message; };
 
   function read() {
     try {
-      items = readLibrary();
+      library = readGrooveLibrary(localStorage.getItem(STORAGE_KEY));
       storageOK = true;
-      if (!items.some((item) => item.id === loadedId)) loadedId = null;
+      if (!library.items.some(item => item.id === loadedId)) loadedId = null;
     } catch (error) {
       storageOK = false;
       notify('Could not read the saved groove library. Existing data was not overwritten.');
     }
   }
-
-  function save(next) {
+  function save(next, message) {
     if (!storageOK) return false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      items = next;
+      library = next;
+      notify(message);
       return true;
     } catch (error) {
-      notify('Could not save your groove. Browser storage may be full or disabled.');
+      notify('Could not save your library. Browser storage may be full or disabled.');
       return false;
     }
   }
-
+  function replaceItem(item, message) {
+    return save({...library, items: library.items.map(entry => entry.id === item.id ? item : entry)}, message);
+  }
+  function changeGroups(groups, message) {
+    if (save({...library, groups}, message)) render();
+  }
   function snapshot() {
     const data = writer.grooveDataFromClickableUI();
     const url = writer.myGrooveUtils.getUrlStringFromGrooveData(data);
     return { query: url.slice(url.indexOf('?')), legend: Boolean(data.showLegend) };
   }
+  function loadItem(item, closeAfter = true) {
+    writer.myGrooveUtils.stopMIDI_playback();
+    try {
+      writer.loadNewGroove(item.query);
+      if (typeof item.legend === 'boolean') {
+        document.getElementById('showLegend').checked = item.legend;
+        writer.refresh_ABC();
+      }
+      loadedId = item.id;
+      input.value = item.name;
+      if (closeAfter) close();
+    } catch (error) { notify('Could not open this saved groove.'); }
+  }
 
+  // An inline form keeps the name/action next to the correct groove or group.
+  function showEditor(parent, label, initial, action, submit = 'Save') {
+    menu.querySelectorAll('.pg-editor').forEach(el => el.remove());
+    const edit = element('form', 'pg-editor');
+    const field = element('input');
+    field.type = 'text'; field.maxLength = 100; field.required = true;
+    field.setAttribute('aria-label', label); field.value = initial; field.placeholder = label;
+    const submitButton = element('button', 'pg-primary', submit); submitButton.type = 'submit';
+    edit.append(field, submitButton, button('Cancel', 'pg-secondary', () => edit.remove()));
+    edit.addEventListener('submit', event => {
+      event.preventDefault();
+      const name = field.value.trim();
+      if (!name) { field.focus(); return; }
+      action(name);
+    });
+    parent.append(edit); field.focus(); field.select();
+  }
+  function groupNameTaken(name, except) {
+    return library.groups.some(group => group.id !== except && sameName(group.name, name));
+  }
+  function createGroup(name, itemId) {
+    if (groupNameTaken(name)) { notify('A group with that name already exists.'); return; }
+    const group = {id: makeId(), name, members: itemId ? [itemId] : []};
+    openGroups.add(group.id);
+    changeGroups([...library.groups, group], 'Group created.');
+  }
+  function showGroupPicker(parent, item) {
+    menu.querySelectorAll('.pg-editor').forEach(el => el.remove());
+    const edit = element('form', 'pg-editor pg-group-picker');
+    const select = element('select');
+    select.setAttribute('aria-label', 'Choose group for ' + item.name);
+    const available = library.groups.filter(group => !group.members.includes(item.id));
+    if (available.length) {
+      const placeholder = element('option', '', 'Choose existing group…');
+      placeholder.value = ''; placeholder.disabled = true; placeholder.selected = true;
+      select.append(placeholder);
+    }
+    for (const group of available) {
+      const option = element('option', '', group.name); option.value = group.id; select.append(option);
+    }
+    const newOption = element('option', '', '+ Create new group'); newOption.value = '__new__'; select.append(newOption);
+    if (!available.length) select.value = '__new__';
+    const name = element('input'); name.placeholder = 'New group name'; name.maxLength = 100;
+    name.setAttribute('aria-label', 'New group name');
+    const submit = element('button', 'pg-primary', 'Add'); submit.type = 'submit';
+    const toggleName = () => { name.hidden = select.value !== '__new__'; name.required = !name.hidden; };
+    select.addEventListener('change', toggleName); toggleName();
+    edit.append(select, name, submit, button('Cancel', 'pg-secondary', () => edit.remove()));
+    edit.addEventListener('submit', event => {
+      event.preventDefault();
+      if (select.value === '__new__') {
+        if (name.value.trim()) createGroup(name.value.trim(), item.id);
+      } else if (select.value) {
+        openGroups.add(select.value);
+        changeGroups(addToGroup(library.groups, select.value, item.id), 'Groove added to group.');
+      }
+    });
+    parent.append(edit); (name.hidden ? select : name).focus();
+  }
+
+  function renderRow(item, group) {
+    const row = element('div', 'pg-row' + (item.id === loadedId ? ' pg-loaded' : ''));
+    const top = element('div', 'pg-row-top');
+    const details = element('div', 'pg-row-main');
+    const open = button(item.name, 'pg-open', () => loadItem(item));
+    const tempo = new URLSearchParams(item.query).get('Tempo');
+    const meta = element('small', 'pg-meta', (tempo ? tempo + ' BPM' : '') + (item.id === loadedId ? ' · Loaded' : ''));
+    const date = item.createdAt || item.firstSavedAt || item.updatedAt;
+    const parsedDate = date && new Date(date);
+    const dateText = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toLocaleDateString('en-GB') : '';
+    details.append(open, meta);
+    if (dateText) details.append(element('small', 'pg-date', (item.createdAt ? 'Created ' : 'Saved ') + dateText));
+    const actions = element('div', 'pg-actions');
+    const update = button('Update', 'pg-update', () => {
+      const next = updateGroove(item, snapshot(), now());
+      if (next.query === item.query && next.legend === item.legend) { notify('No changes to save.'); return; }
+      if (replaceItem(next, 'Groove updated. You can undo the last update.')) render();
+    }, 'Update ' + item.name);
+    update.disabled = loadedId !== item.id;
+    update.title = update.disabled ? 'Open this groove first to update it' : 'Save the current editor over this groove';
+    const remove = button('Delete', 'pg-delete', () => {
+      if (!window.confirm('Delete "' + item.name + '" from My Grooves and all groups?')) return;
+      if (save(deleteGroove(library, item.id), 'Groove deleted.')) {
+        if (loadedId === item.id) loadedId = null;
+        render();
+      }
+    }, 'Delete ' + item.name);
+    actions.append(update, remove);
+    top.append(details, actions); row.append(top);
+    const tools = element('div', 'pg-row-tools');
+    tools.append(button('Rename', 'pg-secondary', () => showEditor(row, 'Groove name', item.name, name => {
+      if (library.items.some(entry => entry.id !== item.id && sameName(entry.name, name))) { notify('That groove name is already in use.'); return; }
+      if (replaceItem({...item, name}, 'Groove renamed.')) {
+        if (loadedId === item.id) input.value = name;
+        render();
+      }
+    }), 'Rename ' + item.name));
+    tools.append(button('Add to Group', 'pg-secondary', () => showGroupPicker(row, item), 'Add to Group: ' + item.name));
+    if (item.previous) tools.append(button('Undo', 'pg-undo', () => {
+      const restored = undoGroove(item, now());
+      if (replaceItem(restored, 'Previous version restored.')) {
+        if (loadedId === item.id) loadItem(restored, false);
+        render();
+      }
+    }, 'Undo update to ' + item.name));
+    if (group) {
+      const pos = group.members.indexOf(item.id);
+      const up = button('↑', 'pg-secondary pg-order', () => changeGroups(moveInGroup(library.groups, group.id, item.id, -1), 'Group order saved.'), 'Move ' + item.name + ' up');
+      const down = button('↓', 'pg-secondary pg-order', () => changeGroups(moveInGroup(library.groups, group.id, item.id, 1), 'Group order saved.'), 'Move ' + item.name + ' down');
+      up.disabled = pos === 0; down.disabled = pos === group.members.length - 1;
+      tools.append(up, down, button('Remove from group', 'pg-secondary', () => changeGroups(removeFromGroup(library.groups, group.id, item.id), 'Groove removed from group, but kept in My Grooves.'), 'Remove ' + item.name + ' from ' + group.name));
+    }
+    row.append(tools);
+    return row;
+  }
+  function renderGroup(group) {
+    const section = element('section', 'pg-group');
+    const header = element('div', 'pg-group-header');
+    const open = openGroups.has(group.id);
+    const toggle = button((open ? '▾ ' : '▸ ') + group.name + ' (' + group.members.length + ')', 'pg-group-toggle', () => {
+      if (openGroups.has(group.id)) openGroups.delete(group.id); else openGroups.add(group.id);
+      render();
+    }, (open ? 'Close ' : 'Open ') + group.name);
+    toggle.setAttribute('aria-expanded', String(open));
+    header.append(toggle, button('Rename', 'pg-secondary', () => showEditor(section, 'Group name', group.name, name => {
+      if (groupNameTaken(name, group.id)) { notify('That group name is already in use.'); return; }
+      changeGroups(library.groups.map(entry => entry.id === group.id ? {...entry, name} : entry), 'Group renamed.');
+    }), 'Rename group ' + group.name),
+    button('Delete', 'pg-delete', () => {
+      if (!window.confirm('Delete group "' + group.name + '"? Its grooves will be kept.')) return;
+      openGroups.delete(group.id);
+      changeGroups(library.groups.filter(entry => entry.id !== group.id), 'Group deleted. Your grooves were kept.');
+    }, 'Delete group ' + group.name));
+    section.append(header);
+    if (open) {
+      const members = element('div', 'pg-group-members');
+      for (const id of group.members) {
+        const item = library.items.find(entry => entry.id === id);
+        if (item) members.append(renderRow(item, group));
+      }
+      if (!group.members.length) members.append(element('p', 'pg-empty', 'No grooves in this group.'));
+      section.append(members);
+    }
+    return section;
+  }
   function render() {
     list.replaceChildren();
-    update.hidden = loadedId === null;
-    if (items.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'pg-empty';
-      empty.textContent = 'No saved grooves yet. Create a groove, give it a name and save it.';
-      list.append(empty);
-      return;
-    }
-    for (const item of items) {
-      const row = document.createElement('div');
-      row.className = 'pg-row' + (item.id === loadedId ? ' pg-loaded' : '');
-      const open = button(item.name, 'pg-open', () => {
-        writer.myGrooveUtils.stopMIDI_playback();
-        try {
-          writer.loadNewGroove(item.query);
-          if (typeof item.legend === 'boolean') {
-            document.getElementById('showLegend').checked = item.legend;
-            writer.refresh_ABC();
-          }
-          loadedId = item.id;
-          input.value = item.name;
-          close();
-        } catch (error) {
-          notify('Could not open this saved groove.');
-        }
-      });
-      const tempo = new URLSearchParams(item.query).get('Tempo');
-      const meta = document.createElement('small');
-      meta.textContent = (tempo ? tempo + ' BPM' : '') + (item.id === loadedId ? ' · Loaded' : '');
-      const details = document.createElement('div');
-      details.className = 'pg-row-main';
-      details.append(open, meta);
-      const remove = button('Delete', 'pg-delete', () => {
-        if (!window.confirm('Delete "' + item.name + '" from My Grooves?')) return;
-        if (save(items.filter((entry) => entry.id !== item.id))) {
-          if (loadedId === item.id) loadedId = null;
-          notify('Groove deleted.');
-          render();
-        }
-      });
-      remove.setAttribute('aria-label', 'Delete ' + item.name);
-      row.append(details, remove);
-      list.append(row);
-    }
+    const groupHeader = element('div', 'pg-group-header');
+    groupHeader.append(element('strong', '', 'Groups'), button('+ New Group', 'pg-secondary', () => showEditor(groupHeader, 'Group name', '', name => createGroup(name), 'Create')));
+    list.append(groupHeader);
+    for (const group of library.groups) list.append(renderGroup(group));
+    const grouped = new Set(library.groups.flatMap(group => group.members));
+    const ungrouped = library.items.filter(item => !grouped.has(item.id));
+    if (library.groups.length) list.append(element('div', 'pg-section-label', 'Ungrouped grooves'));
+    if (!library.items.length) list.append(element('p', 'pg-empty', 'No saved grooves yet. Create a groove, give it a name and save it.'));
+    else if (!ungrouped.length) list.append(element('p', 'pg-empty', 'All grooves are in groups.'));
+    for (const item of ungrouped) list.append(renderRow(item, null));
   }
 
-  function storeCurrent(replace) {
-    const name = input.value.trim();
-    if (!name) {
-      notify('Enter a groove name.');
-      input.focus();
-      return;
-    }
-    if (!storageOK) return;
-    if (!replace && items.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
-      notify('That name already exists. Choose a new name, or open it and use Update loaded groove.');
-      return;
-    }
-    const existing = replace && items.find((item) => item.id === loadedId);
-    if (replace && !existing) return;
-    if (replace && items.some((item) => item.id !== loadedId && item.name.toLowerCase() === name.toLowerCase())) {
-      notify('That name is already in use.');
-      return;
-    }
-    const record = {
-      id: existing ? existing.id : (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)),
-      name,
-      ...snapshot(),
-      updatedAt: new Date().toISOString(),
-    };
-    const next = [record, ...items.filter((item) => item.id !== record.id)];
-    if (save(next)) {
-      loadedId = record.id;
-      notify(replace ? 'Groove updated.' : 'Groove saved.');
-      render();
-    }
-  }
-
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', event => {
     event.preventDefault();
-    storeCurrent(false);
+    const name = input.value.trim();
+    if (!name) { notify('Enter a groove name.'); input.focus(); return; }
+    if (library.items.some(item => sameName(item.name, name))) { notify('That name already exists. Choose a new name, or open it and use Update.'); return; }
+    const createdAt = now();
+    const item = {id: makeId(), name, ...snapshot(), createdAt, updatedAt: createdAt};
+    if (save({...library, items: [item, ...library.items]}, 'Groove saved.')) { loadedId = item.id; render(); }
   });
-  update.addEventListener('click', () => storeCurrent(true));
   menu.querySelector('.pg-close').addEventListener('click', close);
-  // Keep the dropdown open during form/buttons/folder interactions; the original
-  // document-level handler closes it if a click is made elsewhere.
-  menu.addEventListener('click', (event) => {
+  menu.addEventListener('keydown', event => event.stopPropagation());
+  menu.addEventListener('click', event => {
     event.stopPropagation();
     if (event.target.closest('.pg-original .grooveListLI')) {
-      loadedId = null;
-      input.value = '';
-      close();
+      loadedId = null; input.value = ''; close();
     }
   });
   const originalOpen = writer.groovesAnchorClick;
-  writer.groovesAnchorClick = function (event) {
-    if (writer.myGrooveUtils.visible_context_menu === menu) {
-      close();
-      return;
-    }
-    notify('');
-    read();
-    if (!loadedId) input.value = document.getElementById('tuneTitle')?.value || '';
-    else input.value = items.find((item) => item.id === loadedId)?.name || '';
-    render();
-    originalOpen(event);
-    menu.style.left = 'auto';
-    menu.style.right = '8px';
-    menu.style.top = '50px';
+  writer.groovesAnchorClick = function(event) {
+    if (writer.myGrooveUtils.visible_context_menu === menu) { close(); return; }
+    notify(''); read();
+    input.value = loadedId ? library.items.find(item => item.id === loadedId)?.name || '' : document.getElementById('tuneTitle')?.value || '';
+    // A group containing the currently loaded groove must always be easy to find.
+    for (const group of library.groups) if (group.members.includes(loadedId)) openGroups.add(group.id);
+    render(); originalOpen(event);
+    menu.style.left = 'auto'; menu.style.right = '8px'; menu.style.top = '50px';
   };
 }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stick Control | Groove Scribe</title>
   <link rel="icon" href="./images/gscribe-icon-96.png">
-  <link rel="stylesheet" href="./css/stick_control.css">
+  <link rel="stylesheet" href="./css/stick_control.css?v=2">
   <!-- Reuse the Groove Scribe drum soundfont and MIDI.js audio driver. -->
   <script src="./MIDI.js/js/MIDI/AudioDetect.js"></script>
   <script src="./MIDI.js/js/MIDI/LoadPlugin.js"></script>
@@ -31,19 +31,30 @@
         <div class="sc-transport">
           <button type="button" class="sc-play" id="sc-play" disabled>Loading sounds…</button>
           <button type="button" id="sc-stop">Reset</button>
+          <span id="sc-elapsed" class="sc-elapsed" aria-label="Elapsed play time">0:00</span>
         </div>
         <div class="sc-tempo">
           <label for="sc-bpm">Tempo (♩ BPM)</label>
-          <input type="number" id="sc-bpm" min="20" max="300" step="1" value="80">
-          <input type="range" id="sc-tempo-slider" aria-label="Tempo slider" min="20" max="300" step="1" value="80">
+          <button type="button" class="sc-tempo-step" id="sc-down" aria-label="Decrease tempo by 1 BPM">−</button>
+          <input type="number" id="sc-bpm" min="30" max="300" step="1" value="80">
+          <button type="button" class="sc-tempo-step" id="sc-up" aria-label="Increase tempo by 1 BPM">+</button>
+          <input type="range" id="sc-tempo-slider" aria-label="Tempo slider" min="30" max="300" step="1" value="80">
         </div>
         <div class="sc-modes" role="group" aria-label="Playback mode">
           <button type="button" id="sc-all" class="sc-mode" aria-pressed="true">All 24 · 20×</button>
           <button type="button" id="sc-loop" class="sc-mode" aria-pressed="false">Loop selected</button>
         </div>
         <div class="sc-toggles">
-          <label><input id="sc-click" type="checkbox"> Metronome</label>
+          <div class="sc-metronome" role="group" aria-label="Metronome subdivision">
+            <span class="sc-control-label">Metronome</span>
+            <button type="button" data-frequency="0" aria-pressed="true">OFF</button>
+            <button type="button" data-frequency="4" aria-pressed="false">4th</button>
+            <button type="button" data-frequency="8" aria-pressed="false">8th</button>
+          </div>
+          <label><input id="sc-solo" type="checkbox"> Solo</label>
           <label><input id="sc-count-in" type="checkbox"> Count-in</label>
+          <label><input id="sc-speed-up" type="checkbox"> Auto speed up</label>
+          <button type="button" id="sc-speed-settings" class="sc-speed-settings" hidden>Settings</button>
         </div>
       </div>
       <p class="sc-status" id="sc-status" role="status">Loading the original drum soundfont…</p>
@@ -59,22 +70,32 @@
           </div>
         </div>
         <div id="sc-current-score" class="sc-current-score"></div>
-        <div class="sc-progress">
-          <div class="sc-progress-track"><div id="sc-progress-bar"></div></div>
-          <span id="sc-note-count">Ready · 2 bars</span>
-        </div>
+        <div id="sc-countdown" class="sc-countdown" aria-live="polite"></div>
       </div>
-      <p class="sc-key"><strong>R</strong> = right hand &nbsp; · &nbsp; <strong>L</strong> = left hand &nbsp; · &nbsp; 2/2 · eighth notes</p>
+      <div class="sc-next" id="sc-next">
+        <div class="sc-next-heading"><span class="sc-label">Next exercise</span><strong id="sc-next-title"></strong></div>
+        <div id="sc-next-score" class="sc-next-score"></div>
+      </div>
     </section>
     <section class="sc-exercises" aria-label="All 24 exercises">
       <div class="sc-section-heading">
         <h2>Exercises</h2>
         <p>Choose an exercise to loop it. Select All 24 to cycle through the page from exercise 1.</p>
       </div>
-      <div id="sc-library" class="sc-library"></div>
+      <div id="sc-library" class="sc-library"><div id="sc-left" class="sc-column"></div><div id="sc-right" class="sc-column"></div></div>
       <p class="sc-credit">Based on the page supplied from George Lawrence Stone’s <em>Stick Control for the Snare Drummer</em>. The original PDF is not hosted here.</p>
     </section>
   </main>
-  <script type="module" src="./js/stick_control.js"></script>
+  <dialog id="sc-speed-dialog" aria-labelledby="sc-speed-title">
+    <form method="dialog" class="sc-speed-form">
+      <h2 id="sc-speed-title">Auto speed up</h2>
+      <p>Increase <strong id="sc-amount-output">5</strong> bpm in <strong id="sc-interval-output">2</strong> min</p>
+      <label class="sc-speed-range">Amount in BPM <input id="sc-speed-amount" type="range" min="1" max="100" step="1" value="5"></label>
+      <label class="sc-speed-range">Interval in Minutes <input id="sc-speed-interval" type="range" min="1" max="20" step="1" value="2"></label>
+      <label class="sc-speed-keep"><input type="checkbox" id="sc-speed-keep" checked> Keep increasing after the first interval</label>
+      <button value="done" class="sc-play">Done</button>
+    </form>
+  </dialog>
+  <script type="module" src="./js/stick_control.js?v=2"></script>
 </body>
 </html>
