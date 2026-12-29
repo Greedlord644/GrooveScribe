@@ -98,9 +98,15 @@ updateSpeedSettings();
 // viewport resize as well as the standards-based Fullscreen API.
 function isFullscreen() {
   if (document.fullscreenElement || window.matchMedia('(display-mode: fullscreen)').matches) return true;
-  return Math.abs(window.innerWidth - screen.width) <= 8 &&
+  const exactViewport = Math.abs(window.innerWidth - screen.width) <= 8 &&
     Math.abs(window.innerHeight - screen.height) <= 8 &&
     Math.abs(window.outerHeight - window.innerHeight) <= 8;
+  // Also recognize native full screen at non-default browser zoom. A maximized
+  // window with visible browser chrome has a different inner aspect ratio.
+  const fillsScreen = Math.abs(window.outerWidth - screen.width) <= 8 &&
+    Math.abs(window.outerHeight - screen.height) <= 8 &&
+    Math.abs(window.innerWidth / window.innerHeight - screen.width / screen.height) <= .012;
+  return exactViewport || fillsScreen;
 }
 function syncFocusMode() {
   const full = isFullscreen();
@@ -113,7 +119,7 @@ function syncFocusMode() {
     window.scrollTo(0, 0);
   }
 }
-fullscreenButton.addEventListener('click', async () => {
+async function toggleFullscreen() {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else if (isFullscreen()) {
@@ -122,7 +128,8 @@ fullscreenButton.addEventListener('click', async () => {
     } else await document.documentElement.requestFullscreen();
   } catch { setStatus('Use F11 to enter full screen.'); }
   syncFocusMode();
-});
+}
+fullscreenButton.addEventListener('click', () => void toggleFullscreen());
 window.addEventListener('resize', syncFocusMode);
 document.addEventListener('fullscreenchange', syncFocusMode);
 syncFocusMode();
@@ -386,6 +393,15 @@ speedSettings.addEventListener('click', () => speedDialog.showModal());
 speedAmount.addEventListener('change', updateSpeedSettings);
 speedDialog.addEventListener('close', updateSpeedSettings);
 document.addEventListener('keydown', (event) => {
+  // When the browser forwards F11 to the document, enter/exit DOM fullscreen.
+  // Browsers that reserve F11 use their native resize event instead.
+  if ((event.code === 'F11' || event.key === 'F11') && !event.repeat) {
+    if (document.fullscreenElement || !isFullscreen()) {
+      event.preventDefault();
+      void toggleFullscreen();
+    }
+    return;
+  }
   if (event.code !== 'Space' || event.repeat || speedDialog.open ||
     event.target.matches('input[type="number"], input[type="text"], textarea, select, [contenteditable="true"]')) return;
   event.preventDefault();
