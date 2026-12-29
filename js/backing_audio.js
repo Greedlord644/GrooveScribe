@@ -5,6 +5,16 @@ export const BUILTIN_TRACKS = Object.freeze([]);
 export const MAX_MUSIC_GAIN = 4;
 
 export const loopLength = (bars, bpm) => bars * 4 * 60 / bpm;
+// Round up to the next downbeat, preserving the whole recording with silence
+// if necessary. Ignore tiny encoder padding / rounding errors (up to 50 ms).
+export function automaticLoopBars(duration, bpm, start = 0) {
+  const available = duration - start;
+  if (!Number.isFinite(available) || available <= 0 ||
+      !Number.isFinite(bpm) || bpm <= 0 || !Number.isFinite(start) || start < 0) {
+    throw Error('First beat must be inside the audio file.');
+  }
+  return Math.max(1, Math.ceil((available - .05) / loopLength(1, bpm)));
+}
 export const mod = (x, n) => ((x % n) + n) % n;
 export const trackBeats = (ms, bpm) => Math.round(ms * bpm / 60000 * 16) / 16;
 export const tempoRate = (bpm, native) => bpm / native;
@@ -127,15 +137,24 @@ export class BackingAudio {
       const decoded = await ctx.decodeAudioData(bytes);
       if (token !== this.generation) return false;
       const start = Math.round(track.start * decoded.sampleRate);
-      const length = Math.round(loopLength(track.bars, track.bpm) * decoded.sampleRate);
-      if (start < 0 || start + length > decoded.length + 4) throw Error('The selected loop exceeds the audio file length.');
+      const automatic = track.autoLoop === true;
+      const bars = automatic ? automaticLoopBars(decoded.duration, track.bpm, track.start) : track.bars;
+      if (!(Number.isInteger(bars) && bars >= 1 && bars <= 512) || loopLength(bars, track.bpm) > 480) {
+        throw Error('Choose a loop of at most 8 minutes (and 512 bars).');
+      }
+      const length = Math.round(loopLength(bars, track.bpm) * decoded.sampleRate);
+      if (start < 0 || start >= decoded.length || (!automatic && start + length > decoded.length + 4)) {
+        throw Error('The selected loop exceeds the audio file length.');
+      }
+      track.bars = bars;
       const buffer = ctx.createBuffer(Math.min(2, decoded.numberOfChannels), length, decoded.sampleRate);
       for (let c = 0; c < buffer.numberOfChannels; c++) {
         const dst = buffer.getChannelData(c);
         dst.set(decoded.getChannelData(c).subarray(start, start + length));
         if (track.file) {
-          const fade = Math.min(Math.round(buffer.sampleRate * .004), length >> 1);
-          for (let j = 0; j < fade; j++) { const w = j / fade; dst[j] *= w; dst[length - 1 - j] *= w; }
+          const audibleLength = Math.min(length, decoded.length - start);
+          const fade = Math.min(Math.round(buffer.sampleRate * .004), audibleLength >> 1);
+          for (let j = 0; j < fade; j++) { const w = j / fade; dst[j] *= w; dst[audibleLength - 1 - j] *= w; }
         }
       }
       this.buffer = buffer;

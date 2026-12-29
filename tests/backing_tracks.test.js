@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume } from '../js/backing_audio.js';
+import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBars } from '../js/backing_audio.js';
 import { stretchLoop } from '../js/backing_stretch.js';
 
 describe('backing track beat clock', () => {
@@ -29,6 +29,34 @@ describe('backing track beat clock', () => {
     expect(BUILTIN_TRACKS.length).toBe(0);
     expect(loopLength(16, 145)).toBeCloseTo(26.48275862);
     expect(loopLength(97, 145)).toBeCloseTo(160.551724);
+  });
+  it('calculates the full 125-bar track at 145 BPM, tolerating tiny padding', () => {
+    expect(automaticLoopBars(206.896542, 145)).toBe(125);
+    expect(automaticLoopBars(206.928, 145)).toBe(125);
+    expect(automaticLoopBars(loopLength(8, 120) + .75, 120)).toBe(9);
+    expect(automaticLoopBars(17, 120, 1)).toBe(8);
+    expect(automaticLoopBars(.7, 120)).toBe(1);
+    expect(() => automaticLoopBars(1, 120, 1)).toThrow();
+  });
+  it('imports a full recording with a silent pad to the next downbeat, without changing manual loops', async () => {
+    const sampleRate = 1000, input = Float32Array.from({ length: 2700 }, () => .5);
+    const ctx = {
+      decodeAudioData: async () => ({ duration: 2.7, length: 2700, sampleRate, numberOfChannels: 1, getChannelData: () => input }),
+      createBuffer: (channels, length, rate) => {
+        const data = new Float32Array(length);
+        return { numberOfChannels: channels, length, sampleRate: rate, getChannelData: () => data };
+      }
+    };
+    const audio = new BackingAudio({ context: () => ctx, status: () => {}, volumes: {} });
+    const track = { file: { arrayBuffer: async () => new ArrayBuffer(1) }, name: 'Test', start: 0, bpm: 120, autoLoop: true, bars: null };
+    expect(await audio.load(track)).toBe(true);
+    expect(track.bars).toBe(2);
+    expect(audio.buffer.length).toBe(4000);
+    expect(audio.buffer.getChannelData(0)[2500]).toBe(.5);
+    expect(audio.buffer.getChannelData(0)[3000]).toBe(0);
+    expect(await audio.load({...track, autoLoop: false, bars: 1})).toBe(true);
+    expect(audio.buffer.length).toBe(2000);
+    expect(await audio.load({...track, autoLoop: false, bars: 2})).toBe(false);
   });
   it('allows extra gain on music but keeps drum and click volumes in the original range', () => {
     expect(clampVolume('music', 4)).toBe(4);

@@ -1,8 +1,8 @@
 # Practice backing tracks
 
 No built-in music is currently included. Users can import their own or
-authorized audio into local browser storage, with manual BPM, loop length
-and first beat alignment. Imported audio is not uploaded to this repository.
+authorized audio into local browser storage, with manual BPM and first beat alignment. Whole-track looping is automatic;
+a custom number of bars can optionally be entered. Imported audio is not uploaded to this repository.
 
 The backing player uses shared-clock looping and on-device pitch-preserving
 time stretching (with synchronized varispeed fallback). The independent

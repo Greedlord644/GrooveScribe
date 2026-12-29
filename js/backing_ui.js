@@ -1,4 +1,4 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, loopLength, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=2';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, loopLength, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=3';
 
 const DB = 'groovescribe.backingTracks.v1';
 function openDB() {
@@ -77,9 +77,12 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
       <div class="backing-import-grid">
         <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
-        <label>Loop length (bars) <input id="backing-bars" type="number" min="1" max="512" step="1" value="16" required></label>
         <label>First beat (seconds) <input id="backing-start" type="number" min="0" step="0.001" value="0" required></label>
       </div>
+      <details id="backing-custom-loop">
+        <summary>Custom loop (optional)</summary>
+        <label>Loop length (bars) <input id="backing-bars" type="number" min="1" max="512" step="1" placeholder="Whole track"></label>
+      </details>
       <p class="backing-help" id="backing-import-length"></p>
       <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
       <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><button type="submit" id="backing-save">Save track</button>
@@ -262,8 +265,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   });
   function showLength() {
     const bpm = Number($('backing-bpm').value), bars = Number($('backing-bars').value);
-    $('backing-import-length').textContent = bpm > 0 && bars > 0
-      ? 'Loop duration: ' + loopLength(bars, bpm).toFixed(2) + ' seconds.' : '';
+    $('backing-import-length').textContent = !$('backing-bars').value
+      ? 'Whole track · loop length calculated automatically in 4/4.'
+      : bpm > 0 && bars > 0 ? 'Loop duration: ' + loopLength(bars, bpm).toFixed(2) + ' seconds.' : '';
   }
   form.addEventListener('input', showLength);
   showLength();
@@ -271,20 +275,21 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     e.preventDefault();
     const file = fileInput.files[0];
     const bpm = Number($('backing-bpm').value), bars = Number($('backing-bars').value), start = Number($('backing-start').value);
-    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300) || !(bars >= 1 && bars <= 512 && Number.isInteger(bars)) || !(start >= 0)) return;
+    const autoLoop = $('backing-bars').value === '';
+    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300) || (!autoLoop && !(bars >= 1 && bars <= 512 && Number.isInteger(bars))) || !(start >= 0)) return;
     importError('');
-    if (file.size > 100 * 1024 * 1024 || loopLength(bars, bpm) > 480) {
+    if (file.size > 100 * 1024 * 1024 || (!autoLoop && loopLength(bars, bpm) > 480)) {
       importError('Choose a file under 100 MB and a loop of at most 8 minutes.'); return;
     }
     const saveButton = $('backing-save');
     saveButton.disabled = true;
-    const track = { id: 'local-' + crypto.randomUUID(), name: nameInput.value.trim(), file, bpm, bars, start };
+    const track = { id: 'local-' + crypto.randomUUID(), name: nameInput.value.trim(), file, bpm, bars: autoLoop ? null : bars, start, autoLoop };
     const previous = settings.track;
     try {
       if (!(await controller.load(track))) { importError(status.textContent); loadedId = ''; return; }
       await requestDB('readwrite', 'put', track);
       imported.push(track); settings.track = track.id; loadedId = track.id;
-      saveSettings(); renderTracks(); form.reset(); form.hidden = true; showLength();
+      saveSettings(); renderTracks(); form.reset(); $('backing-custom-loop').open = false; form.hidden = true; showLength();
       controller.prepare(getTempo());
       report('Saved in My Backing Tracks.');
     } catch (error) {
