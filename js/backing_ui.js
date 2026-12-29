@@ -1,4 +1,4 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, loopLength } from './backing_audio.js?v=1';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, loopLength, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=2';
 
 const DB = 'groovescribe.backingTracks.v1';
 function openDB() {
@@ -25,13 +25,30 @@ async function requestDB(mode, method, value) {
 function preferences(key) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { }
-  const vol = (key, fallback) => Number.isFinite(saved.volumes?.[key]) ? Math.max(0, Math.min(1, saved.volumes[key])) : fallback;
-  return { enabled: saved.enabled === true, track: String(saved.track || BUILTIN_TRACKS[0].id), volumes: {
-    music: vol('music', .55), drums: vol('drums', 1), click: vol('click', 1)
+  const vol = (key, fallback) => Number.isFinite(saved.volumes?.[key]) ? clampVolume(key, saved.volumes[key]) : fallback;
+  return { enabled: saved.enabled === true, track: String(saved.track || ''), volumes: {
+    music: vol('music', 1), drums: vol('drums', 1), click: vol('click', 1)
   }};
 }
 
-export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
+export function createVolumeButton(id) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = id;
+  button.className = 'practice-volume';
+  button.title = 'Volume';
+  button.setAttribute('aria-label', 'Volume');
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>';
+  return button;
+}
+
+function mixerRow(channel, label, max = 100) {
+  return `<label>${label} <input type="range" min="0" max="${max}" step="1" data-channel="${channel}" aria-label="${label} volume"><output></output></label>`;
+}
+const rhythmMixer = mixerRow('drums', 'Drums') + mixerRow('click', 'Metronome');
+
+export function installBackingTracks({ button, volumeButton, getTempo, scope = 'groove' }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key);
   const dialog = document.createElement('dialog');
@@ -43,9 +60,8 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
     <label class="backing-field">Track <select id="backing-track"></select></label>
     <p class="backing-status" role="status" id="backing-status"></p>
     <div class="backing-mixer">
-      <label>Music <input type="range" min="0" max="100" step="1" data-channel="music"><output></output></label>
-      <label>Drums <input type="range" min="0" max="100" step="1" data-channel="drums"><output></output></label>
-      <label>Metronome <input type="range" min="0" max="100" step="1" data-channel="click"><output></output></label>
+      ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
+      ${rhythmMixer}
     </div>
     <p class="backing-help">4/4 loops follow the practice tempo. Music starts after count-in, and stops with playback.</p>
     <div class="backing-actions"><button type="button" id="backing-import-toggle">Import audio</button><button type="button" id="backing-delete" hidden>Delete track</button><button type="button" class="backing-done">Done</button></div>
@@ -55,14 +71,21 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
       <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
       <div class="backing-import-grid">
         <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
-        <label>Loop length (bars) <input id="backing-bars" type="number" min="1" max="64" step="1" value="16" required></label>
+        <label>Loop length (bars) <input id="backing-bars" type="number" min="1" max="512" step="1" value="16" required></label>
         <label>First beat (seconds) <input id="backing-start" type="number" min="0" step="0.001" value="0" required></label>
       </div>
       <p class="backing-help" id="backing-import-length"></p>
       <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
       <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><button type="submit" id="backing-save">Save track</button>
     </form>`;
-  document.body.append(dialog);
+  const volumeDialog = document.createElement('dialog');
+  volumeDialog.className = 'backing-dialog volume-dialog';
+  volumeDialog.setAttribute('aria-labelledby', 'volume-title');
+  volumeDialog.innerHTML = `
+    <div class="backing-heading"><h2 id="volume-title">Volume</h2><button type="button" class="backing-close" aria-label="Close">✕</button></div>
+    <div class="backing-mixer">${rhythmMixer}</div>
+    <div class="backing-actions"><button type="button" class="backing-done">Done</button></div>`;
+  document.body.append(dialog, volumeDialog);
   const $ = id => dialog.querySelector('#' + id);
   const status = $('backing-status'), selector = $('backing-track'), enabled = $('backing-enable');
   const controller = new BackingAudio({
@@ -77,6 +100,7 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
   let loading = null;
   let loadedId = '';
   let prepareTimer = null;
+  let recoveredTracks = false;
   // Preserve the original MIDI soundfont rendering; the two existing output
   // branches are routed through independent unity-gain buses.
   if (globalThis.MIDI?.WebAudio) {
@@ -89,11 +113,29 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
     button.classList.toggle('practice-active', settings.enabled);
     enabled.checked = settings.enabled;
     $('backing-delete').hidden = !imported.some(t => t.id === settings.track);
+    enabled.disabled = !tracks.length;
+    selector.disabled = !tracks.length;
   }
   function renderTracks() {
     tracks = [...BUILTIN_TRACKS, ...imported];
-    if (!tracks.some(t => t.id === settings.track)) settings.track = BUILTIN_TRACKS[0].id;
+    if (recoveredTracks && !tracks.some(t => t.id === settings.track)) {
+      settings.track = tracks[0]?.id || '';
+      if (!tracks.length) {
+        settings.enabled = false;
+        controller.setEnabled(false);
+        controller.clearTrack();
+        loadedId = '';
+        report('No backing tracks. Import an audio file to get started.');
+      }
+      saveSettings();
+    }
     selector.replaceChildren();
+    if (!tracks.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = recoveredTracks ? 'No tracks imported' : 'Loading tracks…';
+      selector.append(opt);
+    }
     for (const [label, group] of [['Built-in tracks', BUILTIN_TRACKS], ['My Backing Tracks', imported]]) {
       if (!group.length) continue;
       const optgroup = document.createElement('optgroup'); optgroup.label = label;
@@ -121,6 +163,7 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
     });
   }
   function updateEnabled(on) {
+    on = on && tracks.length > 0;
     settings.enabled = on;
     controller.setEnabled(on);
     buttonState(); saveSettings();
@@ -129,40 +172,58 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
   controller.enabled = settings.enabled;
   renderTracks();
   const recovered = requestDB('readonly', 'getAll').then(items => {
-    imported = items; renderTracks();
-    if (settings.enabled && !loading) return loadSelected();
-  }).catch(() => {
+    imported = items;
+    recoveredTracks = true;
     renderTracks();
     if (settings.enabled && !loading) return loadSelected();
+  }).catch(() => {
+    recoveredTracks = true;
+    settings.enabled = false;
+    controller.setEnabled(false);
+    report('Local tracks could not be read. You can try importing again.', true);
+    renderTracks();
   });
-  // Keep the saved local track id until IndexedDB has been read.
-  const stored = preferences(key).track;
-  if (stored.startsWith('local-')) settings.track = stored;
   
   button.addEventListener('click', () => {
     dialog.showModal();
     if (!controller.buffer && !loading) void recovered.then(() => loadSelected());
   });
-  for (const b of dialog.querySelectorAll('.backing-close,.backing-done')) b.addEventListener('click', () => dialog.close());
-  // Avoid the existing document-level Space shortcut while adjusting controls.
-  dialog.addEventListener('keydown', e => { if (e.code === 'Space' || e.key === ' ') e.stopPropagation(); });
+  volumeButton?.addEventListener('click', () => volumeDialog.showModal());
+  for (const modal of [dialog, volumeDialog]) {
+    for (const b of modal.querySelectorAll('.backing-close,.backing-done')) b.addEventListener('click', () => modal.close());
+    // Keep global transport and tempo keyboard shortcuts out of dialogs,
+    // without preventing native keyboard operation of the sliders.
+    modal.addEventListener('keydown', e => e.stopPropagation());
+  }
   enabled.addEventListener('change', () => updateEnabled(enabled.checked));
   selector.addEventListener('change', () => {
     settings.track = selector.value;
     saveSettings(); buttonState(); void loadSelected(true);
   });
-  for (const input of dialog.querySelectorAll('[data-channel]')) {
+  const sliders = [...dialog.querySelectorAll('[data-channel]'), ...volumeDialog.querySelectorAll('[data-channel]')];
+  function syncVolume(channel) {
+    for (const slider of sliders.filter(el => el.dataset.channel === channel)) {
+      slider.value = String(Math.round(settings.volumes[channel] * 100));
+      slider.nextElementSibling.textContent = slider.value + '%';
+    }
+    if (volumeButton) {
+      const muted = settings.volumes.drums === 0 && settings.volumes.click === 0;
+      volumeButton.classList.toggle('volume-muted', muted);
+      volumeButton.title = 'Volume · Drums ' + Math.round(settings.volumes.drums * 100) + '% · Metronome ' + Math.round(settings.volumes.click * 100) + '%';
+    }
+  }
+  for (const input of sliders) {
     const channel = input.dataset.channel;
     const output = input.nextElementSibling;
     input.value = String(Math.round(settings.volumes[channel] * 100));
     output.textContent = input.value + '%';
-    input.setAttribute('aria-label', channel + ' volume');
     input.addEventListener('input', () => {
       controller.setVolume(channel, Number(input.value) / 100);
-      output.textContent = input.value + '%';
+      syncVolume(channel);
       saveSettings();
     });
   }
+  syncVolume('drums');
   const form = $('backing-import'), fileInput = $('backing-file'), nameInput = $('backing-name');
   $('backing-import-toggle').addEventListener('click', () => { form.hidden = !form.hidden; });
   fileInput.addEventListener('change', () => {
@@ -179,10 +240,10 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
     e.preventDefault();
     const file = fileInput.files[0];
     const bpm = Number($('backing-bpm').value), bars = Number($('backing-bars').value), start = Number($('backing-start').value);
-    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300) || !(bars >= 1 && bars <= 64 && Number.isInteger(bars)) || !(start >= 0)) return;
+    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300) || !(bars >= 1 && bars <= 512 && Number.isInteger(bars)) || !(start >= 0)) return;
     importError('');
-    if (file.size > 75 * 1024 * 1024 || loopLength(bars, bpm) > 180) {
-      importError('Choose a file under 75 MB and a loop of at most 3 minutes.'); return;
+    if (file.size > 100 * 1024 * 1024 || loopLength(bars, bpm) > 480) {
+      importError('Choose a file under 100 MB and a loop of at most 8 minutes.'); return;
     }
     const saveButton = $('backing-save');
     saveButton.disabled = true;
@@ -214,7 +275,7 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
     try {
       await requestDB('readwrite', 'delete', track.id);
       imported = imported.filter(t => t.id !== track.id);
-      settings.track = BUILTIN_TRACKS[0].id;
+      settings.track = imported[0]?.id || BUILTIN_TRACKS[0]?.id || '';
       deleteButton.dataset.confirm = ''; deleteButton.textContent = 'Delete track';
       saveSettings(); renderTracks(); void loadSelected(true);
     } catch { report('Could not delete the track.', true); }
@@ -224,12 +285,15 @@ export function installBackingTracks({ button, getTempo, scope = 'groove' }) {
     prepareTimer = setTimeout(() => { if (settings.enabled || dialog.open) controller.prepare(Number(bpm)); }, 200);
   }
   window.addEventListener('pagehide', () => controller.stop());
-  return { controller, dialog, prepareTempo };
+  return { controller, dialog, volumeDialog, prepareTempo };
 }
 
 export function installGrooveBacking(writer) {
   const utils = writer.myGrooveUtils;
+  const volumeButton = createVolumeButton('grooveVolume');
+  document.getElementById('tempoAndProgress' + utils.grooveUtilsUniqueIndex)?.before(volumeButton);
   const { controller, prepareTempo } = installBackingTracks({
+    volumeButton,
     button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), scope: 'groove'
   });
   const clock = new GrooveBackingClock();

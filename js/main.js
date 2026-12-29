@@ -12,7 +12,7 @@ import { GrooveWriter } from './groove_writer.js?v=8';
 import { GrooveUtils } from './groove_utils.js?v=6';
 import { grooves } from './grooves.js';
 import { installGroovePractice } from './groove_practice.js?v=2';
-import { installGrooveBacking } from './backing_ui.js?v=1';
+import { installGrooveBacking } from './backing_ui.js?v=2';
 import { installPersonalGrooves } from './personal_grooves.js?v=4';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still

@@ -1,10 +1,8 @@
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL } from './constants.js';
 
-export const BUILTIN_TRACKS = Object.freeze([
-  { id: 'afterglow', name: 'Afterglow', genre: 'Modern Alternative Metal', bpm: 145, bars: 16, start: 0, url: 'audio/backing/afterglow.ogg' },
-  { id: 'fading-horizon', name: 'Fading Horizon', genre: 'Melancholic Alternative Rock', bpm: 145, bars: 16, start: 0, url: 'audio/backing/fading-horizon.ogg' },
-  { id: 'night-signal', name: 'Night Signal', genre: 'Atmospheric Electronic', bpm: 145, bars: 16, start: 0, url: 'audio/backing/night-signal.ogg' },
-]);
+// No bundled tracks until new material has been approved.
+export const BUILTIN_TRACKS = Object.freeze([]);
+export const MAX_MUSIC_GAIN = 4;
 
 export const loopLength = (bars, bpm) => bars * 4 * 60 / bpm;
 export const mod = (x, n) => ((x % n) + n) % n;
@@ -40,7 +38,7 @@ export class GrooveBackingClock {
   }
 }
 
-function clampVolume(n) { return Math.min(1, Math.max(0, Number(n) || 0)); }
+export function clampVolume(key, n) { return Math.min(key === 'music' ? MAX_MUSIC_GAIN : 1, Math.max(0, Number(n) || 0)); }
 function stopNode(node, at) { try { node.stop(at); } catch { /* already stopped */ } }
 
 export class BackingAudio {
@@ -62,7 +60,19 @@ export class BackingAudio {
       this.buses = Object.fromEntries(['music', 'drums', 'click'].map(key => {
         const gain = ctx.createGain();
         gain.gain.value = this.volumes[key];
-        gain.connect(ctx.destination);
+        // Only music passes through a peak compressor; drum and click
+        // rendering stays unchanged at 100%. Extra music gain is available
+        // even for quiet practice recordings.
+        if (key === 'music' && ctx.createDynamicsCompressor) {
+          const limiter = ctx.createDynamicsCompressor();
+          limiter.threshold.value = -3;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 20;
+          limiter.attack.value = .003;
+          limiter.release.value = .1;
+          gain.connect(limiter);
+          limiter.connect(ctx.destination);
+        } else gain.connect(ctx.destination);
         return [key, gain];
       }));
     }
@@ -74,7 +84,7 @@ export class BackingAudio {
     return note === constant_OUR_MIDI_METRONOME_1 || note === constant_OUR_MIDI_METRONOME_NORMAL ? buses.click : buses.drums;
   }
   setVolume(key, level) {
-    this.volumes[key] = clampVolume(level);
+    this.volumes[key] = clampVolume(key, level);
     const bus = this.mixer()?.[key];
     if (bus) {
       bus.gain.cancelScheduledValues(this.ctx.currentTime);
@@ -86,9 +96,9 @@ export class BackingAudio {
     if (!on) this.silence();
     else this.resync();
   }
-  async load(track) {
-    const token = ++this.generation;
-    this.track = track;
+  clearTrack() {
+    this.generation++;
+    this.track = null;
     this.buffer = null;
     this.cache.clear();
     this.failedTempos.clear();
@@ -96,6 +106,11 @@ export class BackingAudio {
     this.worker?.terminate();
     this.worker = null;
     this.silence();
+  }
+  async load(track) {
+    this.clearTrack();
+    const token = this.generation;
+    this.track = track;
     this.report('Loading backing track…');
     try {
       let ctx = this.context();

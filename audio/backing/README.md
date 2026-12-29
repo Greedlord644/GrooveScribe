@@ -1,17 +1,10 @@
-# Original practice backing loops
+# Practice backing tracks
 
-These three audio tracks were generated specifically for this project as
-original instrumental drum-practice backing tracks, without using a reference
-song or the user's existing composition. They were requested without drums,
-vocals, or click. Source stereo audio was analyzed for tempo/beat phase, then
-aligned, level-balanced and trimmed/resampled to 64 quarter-note beats
-(16 bars of 4/4 at 145 BPM). The loop seam has a short de-click fade.
-The delivery files are stereo Ogg Vorbis. Each track is loaded on demand.
+No built-in music is currently included. Users can import their own or
+authorized audio into local browser storage, with manual BPM, loop length
+and first beat alignment. Imported audio is not uploaded to this repository.
 
-- Afterglow — modern alternative metal
-- Fading Horizon — melancholic alternative rock
-- Night Signal — atmospheric electronic
-
-The backing engine supports shared-clock looping and on-device pitch-preserving
-time stretching (with synchronized varispeed fallback). All imported user files
-stay in local browser storage, not this directory or the public repository.
+The backing player uses shared-clock looping and on-device pitch-preserving
+time stretching (with synchronized varispeed fallback). The independent
+music gain extends to 400%, with peak compression for music only; drum and
+metronome volume are available separately even when music is turned off.

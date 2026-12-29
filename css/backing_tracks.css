@@ -42,3 +42,14 @@
 .backing-dialog [hidden] { display: none !important; }
 #sc-music[aria-pressed=true] { background: #3e6f91; color: white; }
 @media (max-width: 1250px) { #TopNav #logoTextUpperLeft { display: none; } }
+
+.practice-volume { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; cursor: pointer; border: 0; border-radius: 50%; padding: 0; width: 40px; height: 40px; background: transparent; color: #878795; }
+.practice-volume svg { width: 23px; height: 23px; }
+.practice-volume:hover, .practice-volume:focus-visible { background: #878795; color: white; }
+.practice-volume.volume-muted { opacity: .55; }
+#grooveVolume { margin: 4px 8px 4px 0; }
+#sc-volume { border: 1px solid #c0cdd3; border-radius: 6px; color: #345b70; background: white; }
+#sc-volume:hover { background: #f0f8fc; border-color: #2484c0; }
+.volume-dialog { width: min(390px, calc(100vw - 28px)); }
+.volume-dialog .backing-mixer { margin-top: 0; border-top: 0; padding-top: 4px; }
+.volume-dialog .backing-actions { margin-top: 15px; }

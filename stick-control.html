@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stick Control | Groove Scribe</title>
   <link rel="icon" href="./images/gscribe-icon-96.png">
-  <link rel="stylesheet" href="./css/stick_control.css?v=4">
-  <link rel="stylesheet" href="./css/backing_tracks.css?v=1">
+  <link rel="stylesheet" href="./css/stick_control.css?v=5">
+  <link rel="stylesheet" href="./css/backing_tracks.css?v=2">
   <!-- Reuse the Groove Scribe drum soundfont and MIDI.js audio driver. -->
   <script src="./MIDI.js/js/MIDI/AudioDetect.js"></script>
   <script src="./MIDI.js/js/MIDI/LoadPlugin.js"></script>
@@ -44,6 +44,7 @@
           <button type="button" id="sc-all" class="sc-mode" aria-pressed="true">Standard · 20×</button>
           <button type="button" id="sc-loop" class="sc-mode" aria-pressed="false">Loop selected</button>
         </div>
+        <button type="button" class="sc-next-button" id="sc-next-exercise">Next Exercise →</button>
         <div class="sc-toggles">
           <div class="sc-metronome" role="group" aria-label="Metronome subdivision">
             <span class="sc-control-label">Metronome</span>
@@ -64,6 +65,7 @@
         <div class="sc-current-heading">
           <div>
             <h2 id="sc-exercise">Exercise 1</h2>
+            <div class="sc-highest" id="sc-highest">Highest BPM: —</div>
           </div>
           <div class="sc-repeat">
             <p class="sc-label">Repetition</p>
@@ -74,7 +76,7 @@
         <div id="sc-countdown" class="sc-countdown" aria-live="polite"></div>
       </div>
       <div class="sc-next" id="sc-next">
-        <div class="sc-next-heading"><strong id="sc-next-title"></strong></div>
+        <div class="sc-next-heading"><strong id="sc-next-title"></strong><span class="sc-highest" id="sc-next-highest"></span></div>
         <div id="sc-next-score" class="sc-next-score"></div>
       </div>
     </section>
@@ -93,6 +95,6 @@
       <button value="done" class="sc-play">Done</button>
     </form>
   </dialog>
-  <script type="module" src="./js/stick_control.js?v=7"></script>
+  <script type="module" src="./js/stick_control.js?v=8"></script>
 </body>
 </html>

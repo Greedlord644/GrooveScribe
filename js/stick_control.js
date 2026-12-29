@@ -1,5 +1,6 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks } from './backing_ui.js?v=1';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=2';
+import { ExerciseRecords } from './stick_control_records.js?v=1';
 import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=3';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
@@ -41,7 +42,9 @@ let sourceHandles = new Set();
 let intervalId = null;
 let frameId = null;
 let tempo = 80;
-const backing = installBackingTracks({ button: $('sc-music'), getTempo: () => tempo, scope: 'stick' });
+const volumeButton = createVolumeButton('sc-volume');
+document.querySelector('.sc-tempo').before(volumeButton);
+const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, scope: 'stick' });
 let backingBeat = 0;
 
 let generation = 0;
@@ -55,6 +58,21 @@ let completeRoundEligible = true;
 
 function read(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function write(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* session only */ } }
+const recordKey = 'groovescribe.stickHighestBpm.v1';
+let savedRecords;
+try { savedRecords = JSON.parse(read(recordKey) || '[]'); } catch { savedRecords = []; }
+const records = new ExerciseRecords(savedRecords, (exercise, bpm, highest) => {
+  write(recordKey, JSON.stringify(highest));
+  renderRecordLabels();
+});
+function recordLabel(index) { return 'Highest BPM: ' + (records.highest[index] ?? '—'); }
+function renderRecordLabels() {
+  cards.forEach((card, i) => card.querySelector('.sc-card-highest').textContent = recordLabel(i));
+  if (currentExercise >= 0) {
+    $('sc-highest').textContent = recordLabel(currentExercise);
+    $('sc-next-highest').textContent = recordLabel(nextExercise(mode, currentExercise));
+  }
+}
 function setStatus(message, error = false) { status.textContent = message; status.dataset.error = String(error); }
 function clampTempo(value) { const n = Number(value); return Number.isFinite(n) ? Math.min(300, Math.max(30, Math.round(n))) : tempo; }
 function updateTempo(value, manual = true) {
@@ -167,13 +185,14 @@ for (const [index, pattern] of EXERCISES.entries()) {
   card.className = 'sc-exercise-card';
   card.setAttribute('aria-label', 'Select exercise ' + (index + 1) + ': ' + pattern.split('').join(' '));
   card.innerHTML = '<div class="sc-card-heading"><span>Exercise ' + (index + 1) +
-    '</span><span class="sc-card-state"></span></div>' + notation(pattern);
+    '</span><span class="sc-card-highest"></span><span class="sc-card-state"></span></div>' + notation(pattern);
   card.addEventListener('click', () => {
     selectExercise(mode, index);
   });
   (index < 12 ? leftColumn : rightColumn).append(card);
   cards.push(card);
 }
+renderRecordLabels();
 
 function showCursor(cursor, highlight) {
   const { exercise, repetition, note } = cursor;
@@ -190,6 +209,7 @@ function showCursor(cursor, highlight) {
     cards[exercise].querySelector('.sc-card-state').textContent = 'Current';
     score.innerHTML = notation(EXERCISES[exercise]);
     $('sc-exercise').textContent = 'Exercise ' + (exercise + 1);
+    $('sc-highest').textContent = recordLabel(exercise);
   }
   const upcoming = nextExercise(mode, exercise);
   const nextScore = $('sc-next-score');
@@ -198,6 +218,7 @@ function showCursor(cursor, highlight) {
     nextScore.innerHTML = notation(EXERCISES[upcoming]);
   }
   $('sc-next-title').textContent = 'Exercise ' + (upcoming + 1);
+  $('sc-next-highest').textContent = recordLabel(upcoming);
   $('sc-repeat').textContent = mode === 'all' ? repetition + ' / ' + REPETITIONS : repetition + ' / ∞';
   if (currentNote >= 0) {
     score.querySelector('[data-note="' + currentNote + '"]')?.classList.remove('is-playing');
@@ -264,7 +285,7 @@ function schedule() {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
-    scheduled.push({ cursor, at: nextAt, wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
+    scheduled.push({ cursor, at: nextAt, bpm: scheduledTempo, endAt: nextAt + eighthNoteSeconds(scheduledTempo), wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
     lastScheduledCursor = cursor;
     nextCursor = advanceCursor(cursor, mode);
     nextAt += cursor.countIn > 0 ? 60 / scheduledTempo : eighthNoteSeconds(scheduledTempo);
@@ -275,10 +296,13 @@ function displayDue() {
   const now = clock();
   while (scheduled.length && scheduled[0].at <= now + 0.004) {
     due = scheduled.shift();
+    records.flush(due.at);
+    records.observe(due.cursor, due.bpm, due.endAt);
     if (due.soundingNote) totalNotes++;
     if (due.wrap) completeRoundEligible = true;
     if (due.autoTempo !== null) updateTempo(due.autoTempo, false);
   }
+  records.flush(now);
   if (due) showCursor(due.cursor, true);
 }
 function tick() {
@@ -289,6 +313,7 @@ function tick() {
 }
 function cancelPlayback() {
   backing.controller.stop();
+  records.resetAttempt();
   backingBeat = 0;
   generation++;
   starting = false;
@@ -316,6 +341,7 @@ function readyControls() {
   if (ready) setStatus('');
 }
 function reset() {
+  if (running) displayDue();
   cancelPlayback();
   scheduled = [];
   accumulated = 0;
@@ -369,6 +395,7 @@ async function start() {
   }
 }
 function selectExercise(newMode, selected) {
+  if (running) displayDue();
   const wasRunning = running || starting;
   cancelPlayback();
   scheduled = [];
@@ -385,6 +412,10 @@ function selectExercise(newMode, selected) {
 }
 play.addEventListener('click', () => { if (running || starting) pause(); else void start(); });
 stop.addEventListener('click', reset);
+$('sc-next-exercise').addEventListener('click', () => {
+  if (running) displayDue();
+  selectExercise(mode, ((currentExercise < 0 ? chosen : currentExercise) + 1) % EXERCISES.length);
+});
 allButton.addEventListener('click', () => {
   if (mode !== 'all') selectExercise('all', currentExercise < 0 ? chosen : currentExercise);
 });
@@ -415,7 +446,7 @@ document.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (event.code !== 'Space' || event.repeat || speedDialog.open || backing.dialog.open ||
+  if (event.code !== 'Space' || event.repeat || speedDialog.open || backing.dialog.open || backing.volumeDialog.open ||
     event.target.matches('input[type="number"], input[type="text"], textarea, select, [contenteditable="true"]')) return;
   event.preventDefault();
   if (running || starting) pause(); else void start();

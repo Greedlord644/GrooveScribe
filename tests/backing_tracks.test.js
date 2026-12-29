@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio } from '../js/backing_audio.js';
+import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume } from '../js/backing_audio.js';
 import { stretchLoop } from '../js/backing_stretch.js';
 
 describe('backing track beat clock', () => {
@@ -25,13 +25,17 @@ describe('backing track beat clock', () => {
     expect(clock.batch(batch(120))).toBe(0);
     expect(trackBeats(8 * 60 / 145 * 1000 + .5, 145)).toBe(8);
   });
-  it('uses the exact musical duration of the bundled loops', () => {
-    expect(BUILTIN_TRACKS.length).toBe(3);
-    for (const track of BUILTIN_TRACKS) {
-      expect(track.bpm).toBe(145);
-      expect(track.bars).toBe(16);
-      expect(loopLength(track.bars, track.bpm)).toBeCloseTo(26.48275862);
-    }
+  it('has no unapproved bundled tracks, and supports arbitrary musical loop lengths', () => {
+    expect(BUILTIN_TRACKS.length).toBe(0);
+    expect(loopLength(16, 145)).toBeCloseTo(26.48275862);
+    expect(loopLength(97, 145)).toBeCloseTo(160.551724);
+  });
+  it('allows extra gain on music but keeps drum and click volumes in the original range', () => {
+    expect(clampVolume('music', 4)).toBe(4);
+    expect(clampVolume('music', 5)).toBe(4);
+    expect(clampVolume('music', -1)).toBe(0);
+    expect(clampVolume('click', 4)).toBe(1);
+    expect(clampVolume('drums', 0.4)).toBe(0.4);
   });
   it('stretching changes duration while retaining the pitch of a stationary tone', () => {
     const sr = 8000, length = sr * 2;
@@ -50,7 +54,7 @@ describe('backing track beat clock', () => {
       createBufferSource: () => ({ playbackRate: mockParam(), connect(){}, disconnect(){},
         start: (when, offset) => started.push([when, offset]), stop: when => stopped.push(when) }) };
     const audio = new BackingAudio({ context: () => ctx, status: () => {}, volumes: { music: .5, drums: 1, click: 1 } });
-    audio.enabled = true; audio.track = BUILTIN_TRACKS[0]; audio.buffer = { duration: loopLength(16, 145) };
+    audio.enabled = true; audio.track = {name: 'Fixture', bpm: 145, bars: 16}; audio.buffer = { duration: loopLength(16, 145) };
     audio.sync(ctx, .05, 0, 145);
     expect(started).toEqual([[.05, 0]]);
     ctx.currentTime = .05 + 4 * 60/145;
@@ -59,5 +63,8 @@ describe('backing track beat clock', () => {
     audio.stop();
     expect(stopped.length).toBe(1);
     expect(audio.lastClock).toBe(null);
+    audio.clearTrack();
+    expect(audio.track).toBe(null);
+    expect(audio.buffer).toBe(null);
   });
 });
