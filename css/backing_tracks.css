@@ -26,9 +26,17 @@
 }
 .backing-dialog input[type=file] { max-width: 100%; color: #222; }
 .backing-mixer { display: grid; gap: 13px; padding: 15px 0; margin-top: 12px; border-top: 1px solid #ddd; border-bottom: 1px solid #ddd; }
-.backing-mixer label { display: grid; grid-template-columns: 90px minmax(0,1fr) 42px; align-items: center; gap: 8px; }
+.backing-mixer-row { display: grid; grid-template-columns: 80px minmax(0,1fr) 66px 29px; align-items: center; gap: 8px; }
 .backing-dialog input[type=range] { width: 100%; min-width: 0; accent-color: #3a7499; }
-.backing-mixer output { text-align: right; font-variant-numeric: tabular-nums; }
+.backing-mixer .backing-percent { display: flex; gap: 3px; align-items: center; font-variant-numeric: tabular-nums; }
+.backing-dialog .backing-percent input { width: 49px; padding: 5px 3px; text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.backing-percent input::-webkit-outer-spin-button, .backing-percent input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.backing-dialog .backing-reset-channel { padding: 2px 4px; font-size: 19px; line-height: 23px; width: 29px; min-width: 0; }
+.backing-dialog .backing-reset-all { justify-self: end; padding: 5px 9px; font-size: 12px; }
+@media (max-width: 370px) {
+  .backing-dialog { padding: 15px; }
+  .backing-mixer-row { grid-template-columns: 72px minmax(0,1fr) 62px 29px; gap: 5px; }
+}
 .backing-status { color: #506b60; margin: 8px 0 0; min-height: 20px; font-size: 13px; }
 .backing-status[data-error=true] { color: #ad2929; }
 .backing-help { color: #666; font-size: 12px; margin: 12px 0; }

@@ -44,7 +44,12 @@ export function createVolumeButton(id) {
 }
 
 function mixerRow(channel, label, max = 100) {
-  return `<label>${label} <input type="range" min="0" max="${max}" step="1" data-channel="${channel}" aria-label="${label} volume"><output></output></label>`;
+  return `<div class="backing-mixer-row" data-mixer-channel="${channel}">
+    <span class="backing-channel-label">${label}</span>
+    <input type="range" min="0" max="${max}" step="1" data-channel="${channel}" aria-label="${label} volume">
+    <span class="backing-percent"><input type="number" min="0" max="${max}" step="1" inputmode="numeric" data-percent="${channel}" aria-label="${label} volume percent"><span aria-hidden="true">%</span></span>
+    <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
+  </div>`;
 }
 const rhythmMixer = mixerRow('drums', 'Drums') + mixerRow('click', 'Metronome');
 
@@ -62,6 +67,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     <div class="backing-mixer">
       ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
       ${rhythmMixer}
+      <button type="button" class="backing-reset-all">Reset volumes</button>
     </div>
     <p class="backing-help">4/4 loops follow the practice tempo. Music starts after count-in, and stops with playback.</p>
     <div class="backing-actions"><button type="button" id="backing-import-toggle">Import audio</button><button type="button" id="backing-delete" hidden>Delete track</button><button type="button" class="backing-done">Done</button></div>
@@ -83,7 +89,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   volumeDialog.setAttribute('aria-labelledby', 'volume-title');
   volumeDialog.innerHTML = `
     <div class="backing-heading"><h2 id="volume-title">Volume</h2><button type="button" class="backing-close" aria-label="Close">✕</button></div>
-    <div class="backing-mixer">${rhythmMixer}</div>
+    <div class="backing-mixer">${rhythmMixer}<button type="button" class="backing-reset-all">Reset volumes</button></div>
     <div class="backing-actions"><button type="button" class="backing-done">Done</button></div>`;
   document.body.append(dialog, volumeDialog);
   const $ = id => dialog.querySelector('#' + id);
@@ -200,11 +206,14 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     settings.track = selector.value;
     saveSettings(); buttonState(); void loadSelected(true);
   });
-  const sliders = [...dialog.querySelectorAll('[data-channel]'), ...volumeDialog.querySelectorAll('[data-channel]')];
-  function syncVolume(channel) {
-    for (const slider of sliders.filter(el => el.dataset.channel === channel)) {
-      slider.value = String(Math.round(settings.volumes[channel] * 100));
-      slider.nextElementSibling.textContent = slider.value + '%';
+  const mixers = [dialog, volumeDialog];
+  const sliders = mixers.flatMap(modal => [...modal.querySelectorAll('[data-channel]')]);
+  const numericFields = mixers.flatMap(modal => [...modal.querySelectorAll('[data-percent]')]);
+  function syncVolume(channel, editing = null) {
+    const percent = String(Math.round(settings.volumes[channel] * 100));
+    for (const slider of sliders.filter(el => el.dataset.channel === channel)) slider.value = percent;
+    for (const field of numericFields.filter(el => el.dataset.percent === channel)) {
+      if (field !== editing) field.value = percent;
     }
     if (volumeButton) {
       const muted = settings.volumes.drums === 0 && settings.volumes.click === 0;
@@ -212,18 +221,40 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       volumeButton.title = 'Volume · Drums ' + Math.round(settings.volumes.drums * 100) + '% · Metronome ' + Math.round(settings.volumes.click * 100) + '%';
     }
   }
+  function applyPercent(channel, value, editing = null) {
+    controller.setVolume(channel, Math.round(value) / 100);
+    syncVolume(channel, editing);
+    saveSettings();
+  }
   for (const input of sliders) {
-    const channel = input.dataset.channel;
-    const output = input.nextElementSibling;
-    input.value = String(Math.round(settings.volumes[channel] * 100));
-    output.textContent = input.value + '%';
-    input.addEventListener('input', () => {
-      controller.setVolume(channel, Number(input.value) / 100);
-      syncVolume(channel);
-      saveSettings();
+    input.addEventListener('input', () => applyPercent(input.dataset.channel, Number(input.value)));
+  }
+  for (const field of numericFields) {
+    const channel = field.dataset.percent;
+    field.addEventListener('input', () => {
+      // Keep transient blank/out-of-range text editable; commit valid numbers
+      // immediately and clamp or restore on blur/Enter.
+      if (field.value !== '' && field.validity.valid) applyPercent(channel, Number(field.value), field);
+    });
+    function commit() {
+      if (field.value === '' || !Number.isFinite(field.valueAsNumber)) syncVolume(channel);
+      else applyPercent(channel, field.valueAsNumber);
+    }
+    field.addEventListener('change', commit);
+    field.addEventListener('blur', commit);
+    field.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); field.blur(); }
     });
   }
-  syncVolume('drums');
+  for (const modal of mixers) {
+    for (const reset of modal.querySelectorAll('[data-reset-channel]')) {
+      reset.addEventListener('click', () => applyPercent(reset.dataset.resetChannel, 100));
+    }
+    modal.querySelector('.backing-reset-all').addEventListener('click', () => {
+      for (const input of modal.querySelectorAll('[data-channel]')) applyPercent(input.dataset.channel, 100);
+    });
+  }
+  for (const channel of ['music', 'drums', 'click']) syncVolume(channel);
   const form = $('backing-import'), fileInput = $('backing-file'), nameInput = $('backing-name');
   $('backing-import-toggle').addEventListener('click', () => { form.hidden = !form.hidden; });
   fileInput.addEventListener('change', () => {
