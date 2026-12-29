@@ -85,6 +85,7 @@ import {
 import * as _perm from './permutations.js';
 import * as _view from './viewHtml.js';
 import * as _grid from './gridState.js';
+import { PersonalMidiExport } from './personal_midi_export.js?v=1';
 
 // GrooveWriter class.   The only one in this file.
 
@@ -1613,7 +1614,8 @@ function GrooveWriter() {
     Snare_Array,
     Kick_Array,
     Toms_Array,
-    startIndexForClickableUI
+    startIndexForClickableUI,
+    includeHiddenStickings = false
   ) {
     return _grid.get32NoteArrayFromClickableUI(
       Sticking_Array,
@@ -1626,7 +1628,7 @@ function GrooveWriter() {
         notesPerMeasure: class_notes_per_measure,
         numBeatsPerMeasure: class_num_beats_per_measure,
         noteValuePerMeasure: class_note_value_per_measure,
-        stickingsVisible: isStickingsVisible(),
+        stickingsVisible: isStickingsVisible() || includeHiddenStickings,
         tomsVisible: isTomsVisible(),
       }
     );
@@ -1670,6 +1672,23 @@ function GrooveWriter() {
       num_notes_for_swing = 16;
 
     var metronomeFrequency = root.getMetronomeFrequency();
+    // Only the Download MIDI action uses the personal mapping. Keep normal
+    // playback and all existing permutation/grid behavior on the old path.
+    const personalExport = MIDI_type === 'general_MIDI'
+      ? new PersonalMidiExport(root.myGrooveUtils.getTempo(), class_num_beats_per_measure, class_note_value_per_measure)
+      : null;
+    function appendMidiMeasure(track, hh, snare, kick, toms, type, metro, notes, swingNotes, swing, top, bottom) {
+      if (personalExport) {
+        personalExport.addMeasure({
+          sticking: Sticking_Array, hh, snare, kick, toms,
+          numNotes: notes, numNotesForSwing: swingNotes, swing,
+        });
+      } else {
+        root.myGrooveUtils.MIDI_from_HH_Snare_Kick_Arrays(
+          track, hh, snare, kick, toms, type, metro, notes, swingNotes, swing, top, bottom
+        );
+      }
+    }
 
     // just the first measure
     var num_notes = get32NoteArrayFromClickableUI(
@@ -1678,7 +1697,8 @@ function GrooveWriter() {
       Snare_Array,
       Kick_Array,
       Toms_Array,
-      0
+      0,
+      !!personalExport
     );
     muteArrayFromClickableUI(Sticking_Array, HH_Array, Snare_Array, Kick_Array, Toms_Array, 0);
 
@@ -1712,7 +1732,7 @@ function GrooveWriter() {
             Kick_Array = _perm.filter_kick_array_for_permutation(Kick_Array);
             new_kick_array = _perm.merge_kick_arrays(new_kick_array, Kick_Array);
 
-            root.myGrooveUtils.MIDI_from_HH_Snare_Kick_Arrays(
+            appendMidiMeasure(
               midiTrack,
               HH_Array,
               Snare_Array,
@@ -1748,7 +1768,7 @@ function GrooveWriter() {
               new_snare_array = get_snare_accent_permutation_array(i);
             else new_snare_array = get_snare_permutation_array(i);
 
-            root.myGrooveUtils.MIDI_from_HH_Snare_Kick_Arrays(
+            appendMidiMeasure(
               midiTrack,
               HH_Array,
               new_snare_array,
@@ -1774,7 +1794,7 @@ function GrooveWriter() {
         else
           num_notes_for_swing = (16 * class_num_beats_per_measure) / class_note_value_per_measure;
 
-        root.myGrooveUtils.MIDI_from_HH_Snare_Kick_Arrays(
+        appendMidiMeasure(
           midiTrack,
           HH_Array,
           Snare_Array,
@@ -1809,7 +1829,8 @@ function GrooveWriter() {
             Snare_Array,
             Kick_Array,
             Toms_Array,
-            class_notes_per_measure * i
+            class_notes_per_measure * i,
+            !!personalExport
           );
           muteArrayFromClickableUI(
             Sticking_Array,
@@ -1820,7 +1841,7 @@ function GrooveWriter() {
             i
           );
 
-          root.myGrooveUtils.MIDI_from_HH_Snare_Kick_Arrays(
+          appendMidiMeasure(
             midiTrack,
             HH_Array,
             Snare_Array,
@@ -1838,16 +1859,25 @@ function GrooveWriter() {
         break;
     }
 
+    if (personalExport) return personalExport.finish();
     var midi_url = 'data:audio/midi;base64,' + btoa(midiFile.toBytes());
 
     return midi_url;
   }
 
   root.MIDISaveAs = function () {
-    var midi_url = createMidiUrlFromClickableUI('general_MIDI');
-
-    // save as
-    document.location = midi_url;
+    const { bytes, warnings } = createMidiUrlFromClickableUI('general_MIDI');
+    if (warnings.length) window.alert(warnings.join('\n'));
+    const title = document.getElementById('tuneTitle').value.trim() || 'groove';
+    const filename = title.replace(/[\\/:*?"<>|]/g, '_') + '.mid';
+    const url = URL.createObjectURL(new Blob([bytes], {type: 'audio/midi'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // creates a grooveData class from the clickable UI elements of the page
