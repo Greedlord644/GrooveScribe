@@ -38,15 +38,36 @@ describe('portable share and import',()=>{
     expect(parseGrooveLink(short)).toEqual({kind:'short',url:short});
     expect(parseGrooveLink('https://gscribe.com/share?link='+encodeURIComponent('https://www.mikeslessons.com/groove/'+query)).query).toBe(parseGrooveLink(query).query);
   });
+  it('uses the deployed resolver for short links without cookies and bypasses it for full links',async()=>{
+    const short='https://gscribe.com/share/Example123';
+    const target='https://www.mikeslessons.com/groove/'+query;
+    let calls=0;
+    const fetcher=async(url,options)=>{
+      calls++;
+      expect(url).toBe('https://groovescribe-link-resolver.pages.dev/resolve');
+      expect(options.method).toBe('POST');
+      expect(options.credentials).toBe('omit');
+      expect(JSON.parse(options.body)).toEqual({url:short});
+      return {ok:true,json:async()=>({url:target})};
+    };
+    const frameResolver=async()=>{throw Error('not needed');};
+    const result=await resolveGrooveLink(short,{fetcher,frameResolver});
+    expect(result.query).toBe(parseGrooveLink(query).query);
+    expect(result.title).toBe('Test + Fill');expect(result.tempo).toBe(145);
+    expect(calls).toBe(1);
+    expect((await resolveGrooveLink(target,{fetcher,frameResolver})).query).toBe(result.query);
+    expect(calls).toBe(1);
+  });
   it('resolves short links by redirect, falls back to the same-origin frame and reports inaccessible links',async()=>{
     const short='https://gscribe.com/share/Example123';
     const target='https://greedlord644.github.io/GrooveScribe/index.html'+query;
-    const direct=await resolveGrooveLink(short,{fetcher:async()=>({ok:true,url:target}),frameResolver:async()=>{throw Error('not needed');}});
+    const serverResolver=async()=>{throw Error('resolver unavailable');};
+    const direct=await resolveGrooveLink(short,{serverResolver,fetcher:async()=>({ok:true,url:target}),frameResolver:async()=>{throw Error('not needed');}});
     expect(direct.query).toBe(parseGrooveLink(query).query);
-    const frame=await resolveGrooveLink(short,{fetcher:async()=>{throw Error('CORS');},frameResolver:async()=>parseGrooveLink(target)});
+    const frame=await resolveGrooveLink(short,{serverResolver,fetcher:async()=>{throw Error('CORS');},frameResolver:async()=>parseGrooveLink(target)});
     expect(frame.query).toBe(direct.query);
     let error;
-    try{await resolveGrooveLink(short,{fetcher:async()=>{throw Error('CORS');},frameResolver:async()=>{throw Error('cross-origin');}});}
+    try{await resolveGrooveLink(short,{serverResolver,fetcher:async()=>{throw Error('CORS');},frameResolver:async()=>{throw Error('cross-origin');}});}
     catch(e){error=e;}
     expect(error.shortURL).toBe(short);
     expect(error.message.includes('full address')).toBe(true);

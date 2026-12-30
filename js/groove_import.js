@@ -111,11 +111,41 @@ function resolveInFrame(url, timeout = 6500) {
     document.body.append(frame);
   });
 }
-export async function resolveGrooveLink(input, {fetcher = globalThis.fetch, frameResolver = resolveInFrame}={}) {
+const SHORT_LINK_RESOLVER = 'https://groovescribe-link-resolver.pages.dev/resolve';
+
+async function resolveOnServer(url, fetcher) {
+  const short = new URL(url);
+  short.protocol = 'https:';
+  short.search = '';
+  short.hash = '';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetcher(SHORT_LINK_RESOLVER, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({url:short.href}),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw Error('The resolver could not expand this link.');
+    const body = await response.json();
+    if (typeof body.url !== 'string') throw Error('The resolver did not return a groove URL.');
+    const parsed = parseGrooveLink(body.url);
+    if (parsed.kind !== 'groove') throw Error('The resolver did not return a groove.');
+    return parsed;
+  } finally { clearTimeout(timer); }
+}
+
+export async function resolveGrooveLink(input, {fetcher = globalThis.fetch, frameResolver = resolveInFrame, serverResolver = resolveOnServer}={}) {
   const parsed = parseGrooveLink(input);
   if (parsed.kind==='groove') return parsed;
+  // The user's own stateless Cloudflare Worker resolves legacy links whose
+  // cross-origin redirect cannot be accessed directly by the browser.
+  try { return await serverResolver(parsed.url, fetcher); }
+  catch { /* Retain the former direct and same-origin approaches if unavailable. */ }
   // Only short-link hostnames explicitly recognized above are requested.
-  // No third-party URL expansion service is used.
   const controller = new AbortController();
   const timer = setTimeout(()=>controller.abort(),3500);
   try {

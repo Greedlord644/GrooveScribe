@@ -6,8 +6,11 @@ fetching the final groove page. It does not store or log request bodies, receive
 no browser cookies, and never handles backing tracks. Cross-origin responses
 are restricted to the editor origin.
 
-Deployment: Cloudflare Workers Free plan, Worker name
-`groovescribe-link-resolver`, repository root directory `short-link-resolver`,
-production branch `master`, deploy command `npx wrangler deploy`. No database,
-secrets, custom domain, or paid bindings are needed. Run `npm test` before
-deploying.
+Deployment: Cloudflare Pages Free, project `groovescribe-link-resolver`,
+at https://groovescribe-link-resolver.pages.dev. Direct upload (no connection
+to GitHub): copy worker.mjs to _worker.js in a deployment directory containing
+a minimal index.html, zip its contents, and upload the ZIP as a production
+deployment of the Pages project. The editor uses POST /resolve. No database,
+secrets, custom domain, GitHub authorization, or paid bindings are needed.
+Run `npm test` before deploying. The original source is maintained here;
+redeploy manually after changing the Worker.

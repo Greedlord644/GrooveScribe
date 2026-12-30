@@ -1,7 +1,7 @@
 // Custom personal groove library for Groove Scribe. GPL v2.
 import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove } from './personal_groove_data.js?v=2';
 
-import { parseGrooveLink, resolveGrooveLink, nextImportName } from './groove_import.js?v=1';
+import { parseGrooveLink, resolveGrooveLink, nextImportName } from './groove_import.js?v=2';
 import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
 
 const STORAGE_KEY = 'groovescribe.personalGrooves.v1';
