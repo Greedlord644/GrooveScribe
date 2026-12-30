@@ -130,12 +130,18 @@ export function MIDI_from_HH_Snare_Kick_Arrays(
   var isTriplets = isTripletDivisionFromNotesPerMeasure(num_notes, timeSigTop, timeSigBottom);
   var offsetClickStartBeat = gu.getMetronomeOptionsOffsetClickStartRotation(isTriplets);
   var delay_for_next_note = 0;
+  // jsmidgen encodes MIDI delta times as integers (128 ticks per quarter).
+  // Round the absolute grid position, then subtract adjacent positions.
+  // Rounding each event delay independently shortens triplet and swung
+  // measures, especially when the metronome introduces extra events.
+  var exactMeasureTime = 0;
+  var roundedMeasureTime = 0;
 
   for (var i = 0; i < num_notes; i++) {
     var duration = 0;
 
     if (isTriplets) {
-      duration = 10.666; // "ticks"   16 for 32nd notes.  10.66 for 48th triplets
+      duration = 128 / 12; // twelve mixed/triplet grid positions per quarter
     } else {
       duration = 16;
     }
@@ -453,10 +459,16 @@ export function MIDI_from_HH_Snare_Kick_Arrays(
       }
     } // end metronomeSolo
 
-    delay_for_next_note += duration;
+    exactMeasureTime += duration;
+    var nextRoundedTime = Math.round(exactMeasureTime);
+    delay_for_next_note += nextRoundedTime - roundedMeasureTime;
+    roundedMeasureTime = nextRoundedTime;
   }
 
-  if (delay_for_next_note) midiTrack.addNoteOff(0, 60, delay_for_next_note - 1); // add a blank note for spacing
+  // The initial one-tick dummy event is a player preroll, not part of any
+  // measure. Do not remove a tick at the end of *each* measure to offset it.
+  if (delay_for_next_note) midiTrack.addNoteOff(0, 60, delay_for_next_note);
+
 } // end of function
 
 /**

@@ -223,6 +223,7 @@ var startAudio = function (currentTime, fromCache) {
 	//
 	queuedTime = 0.5;
 	startTime = ctx.currentTime;
+	var batchTime = startTime;
 	//
 	for (var n = 0; n < length; n++) {
 		
@@ -247,7 +248,7 @@ var startAudio = function (currentTime, fromCache) {
         if (!backingNotified && root.onBackingBatch) {
             backingNotified = true;
             try {
-                root.onBackingBatch({ ctx: ctx, when: ctx.currentTime,
+                root.onBackingBatch({ ctx: ctx, when: batchTime,
                     requestedMs: requestedTime, offsetMs: offset,
                     durationMs: root.endTime, bpm: root.BPM, fromCache: !!fromCache });
             } catch (error) { console.warn("Backing track synchronization", error); }
@@ -259,7 +260,7 @@ var startAudio = function (currentTime, fromCache) {
 				note = event.noteNumber - (root.MIDIOffset || 0);
 				eventQueue.push({
 					event: event,
-					source: MIDI.noteOn(channel, event.noteNumber, event.velocity, currentTime / 1000 + ctx.currentTime),
+					source: MIDI.noteOn(channel, event.noteNumber, event.velocity, currentTime / 1000 + batchTime),
 					interval: scheduleTracking(channel, note, queuedTime, offset, 144, event.velocity)
 				});
 				messages ++;
@@ -269,7 +270,7 @@ var startAudio = function (currentTime, fromCache) {
 				note = event.noteNumber - (root.MIDIOffset || 0);
 				eventQueue.push({
 					event: event,
-					source: MIDI.noteOff(channel, event.noteNumber, currentTime / 1000 + ctx.currentTime),
+					source: MIDI.noteOff(channel, event.noteNumber, currentTime / 1000 + batchTime),
 					interval: scheduleTracking(channel, note, queuedTime, offset, 128)
 				});
 				break;
