@@ -1,6 +1,6 @@
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=20';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=21';
 import { ExerciseRecords } from './stick_control_records.js?v=4';
 import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
@@ -271,7 +271,7 @@ function playSample(note, at, velocity = constant_OUR_MIDI_VELOCITY_NORMAL) {
   // MIDI.js takes an absolute Web Audio time in the WebAudio driver and a
   // relative delay in its HTML-audio fallback.
   const source = midi.noteOn(9, note, velocity,
-    ctx ? Math.max(at, ctx.currentTime + 0.001) : Math.max(0, at - clock()));
+    ctx ? Math.max(at, ctx.currentTime + 0.001) : Math.max(0, at - clock()), !!ctx);
   if (source && typeof source.stop === 'function') {
     sourceHandles.add(source);
     source.addEventListener('ended', () => sourceHandles.delete(source), { once: true });

@@ -183,16 +183,21 @@ if (window.AudioContext || window.webkitAudioContext) (function () {
 		MIDI.channels[channel].instrument = program;
 	};
 
-	root.noteOn = function (channel, note, velocity, delay) {
+	root.noteOn = function (channel, note, velocity, delay, absolute) {
 		/// check whether the note exists
 		if (!MIDI.channels[channel]) return;
 		var instrument = MIDI.channels[channel].instrument;
 		if (!audioBuffers[instrument + "" + note]) return;
 		/// convert relative delay to absolute delay
-		if (delay < ctx.currentTime) delay += ctx.currentTime;
+		if (absolute) delay = Math.max(ctx.currentTime, delay || 0);
+		else if (delay < ctx.currentTime) delay += ctx.currentTime;
 		/// crate audio buffer
 		var source = ctx.createBufferSource();
-		sources[channel + "" + note] = source;
+		var key = channel + ":" + note;
+        sources[key] = source;
+        if (source.addEventListener) source.addEventListener('ended', function () {
+            if (sources[key] === source) delete sources[key];
+        }, { once: true });
 		source.buffer = audioBuffers[instrument + "" + note];
 		var output = root.practiceDestinationForNote ? root.practiceDestinationForNote(note, ctx) : ctx.destination;
 		source.connect(output);
@@ -214,10 +219,11 @@ if (window.AudioContext || window.webkitAudioContext) (function () {
 		return source;
 	};
 
-	root.noteOff = function (channel, note, delay) {
+	root.noteOff = function (channel, note, delay, absolute) {
 		delay = delay || 0;
-		if (delay < ctx.currentTime) delay += ctx.currentTime;
-		var source = sources[channel + "" + note];
+		if (absolute) delay = Math.max(ctx.currentTime, delay || 0);
+		else if (delay < ctx.currentTime) delay += ctx.currentTime;
+		var source = sources[channel + ":" + note];
 		if (!source) return;
 		if (source.gainNode) {
 			// @Miranet: "the values of 0.2 and 0.3 could ofcourse be used as 
@@ -233,7 +239,7 @@ if (window.AudioContext || window.webkitAudioContext) (function () {
 			source.stop(delay + 0.3);
 		}
 		///
-		delete sources[channel + "" + note];
+		delete sources[channel + ":" + note];
 	};
 
 	root.chordOn = function (channel, chord, velocity, delay) {

@@ -357,7 +357,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       // through the existing metronome volume bus.
       const midi=globalThis.MIDI;
       const note=beat%4===0?constant_OUR_MIDI_METRONOME_1:constant_OUR_MIDI_METRONOME_NORMAL;
-      const sample=midi?.noteOn?.(9,note,constant_OUR_MIDI_VELOCITY_NORMAL,when);
+      const sample=midi?.noteOn?.(9,note,constant_OUR_MIDI_VELOCITY_NORMAL,when,true);
       if(sample&&typeof sample.stop==='function'){
         clickNodes.add(sample);
         sample.addEventListener?.('ended',()=>clickNodes.delete(sample),{once:true});
