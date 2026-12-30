@@ -4,7 +4,7 @@ import { ExerciseRecords } from './stick_control_records.js?v=3';
 import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
-import { ACCENT_EXERCISES, accentSample } from './akcenty_data.js?v=1';
+import { ACCENT_EXERCISES, accentSample } from './akcenty_data.js?v=2';
 
 // Both practice pages use exactly the same transport, records and audio clock.
 const isAkcenty = document.body.dataset.practice === 'akcenty';

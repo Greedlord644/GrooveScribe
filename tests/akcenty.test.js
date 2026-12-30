@@ -8,6 +8,7 @@ describe('Akcenty practice', () => {
   it('represents the supplied twelve 2-bar exercises entirely with accented and ghost eighth notes', () => {
     expect(n).toBe(12);
     expect(ACCENT_EXERCISES.every(p=>/^[AG]{16}$/.test(p))).toBe(true);
+    expect(ACCENT_EXERCISES[0]).toBe('AGGGAGGGAGGGAGAG');
     expect(ACCENT_EXERCISES[1]).toBe('AGGGAGGGGAGGGAGG');
     expect(ACCENT_EXERCISES[11]).toBe('AAGAAGGAAGGAAGGG');
     expect(accentSample('A')).toEqual({note:constant_OUR_MIDI_SNARE_ACCENT, velocity:constant_OUR_MIDI_VELOCITY_ACCENT});

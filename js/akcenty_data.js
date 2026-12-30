@@ -5,7 +5,7 @@ import { constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST,
 
 // Accent positions are numbered from 1 to 8 independently in each bar.
 const accents = [
-  [[1,5], [1,5]],
+  [[1,5], [1,5,7]], // User confirmed extra accent: second bar, seventh eighth note.
   [[1,5], [2,6]],
   [[1,5], [2,3,6,7]],
   [[1,5], [3,4]],
