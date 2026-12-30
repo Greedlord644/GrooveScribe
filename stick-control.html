@@ -6,7 +6,7 @@
   <title>Stick Control | Groove Scribe</title>
   <link rel="icon" href="./images/gscribe-icon-96.png">
   <link rel="stylesheet" href="./css/stick_control.css?v=5">
-  <link rel="stylesheet" href="./css/backing_tracks.css?v=5">
+  <link rel="stylesheet" href="./css/backing_tracks.css?v=6">
   <!-- Reuse the Groove Scribe drum soundfont and MIDI.js audio driver. -->
   <script src="./MIDI.js/js/MIDI/AudioDetect.js"></script>
   <script src="./MIDI.js/js/MIDI/LoadPlugin.js"></script>
@@ -57,7 +57,6 @@
           <label><input id="sc-speed-up" type="checkbox"> Auto speed up</label>
           <button type="button" id="sc-speed-settings" class="sc-speed-settings" hidden>Settings</button>
           <button type="button" id="sc-music" class="sc-speed-settings" aria-haspopup="dialog" aria-pressed="false">Music</button>
-          <button type="button" id="sc-fullscreen" class="sc-speed-settings">Full screen</button>
         </div>
       </div>
       <p class="sc-status" id="sc-status" role="status">Loading the original drum soundfont…</p>
@@ -90,11 +89,11 @@
   <dialog id="sc-speed-dialog" aria-labelledby="sc-speed-title">
     <form method="dialog" class="sc-speed-form">
       <h2 id="sc-speed-title">Auto speed up</h2>
-      <label class="sc-speed-number">Increase BPM after all 24 exercises <input id="sc-speed-amount" type="number" min="1" max="100" step="1" value="5"></label>
-      <p class="sc-speed-help">Standard mode only. Each complete round starts again at the higher tempo.</p>
+      <label class="sc-speed-number">Increase BPM by <input id="sc-speed-amount" type="number" min="1" max="100" step="1" value="5"></label>
+      <p class="sc-speed-help">Standard: after all 24 exercises. Loop Selected: after each 20 repetitions.</p>
       <button value="done" class="sc-play">Done</button>
     </form>
   </dialog>
-  <script type="module" src="./js/stick_control.js?v=12"></script>
+  <script type="module" src="./js/stick_control.js?v=13"></script>
 </body>
 </html>

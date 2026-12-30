@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ExerciseRecords, sanitizeRecords } from '../js/stick_control_records.js';
-import { startCursor, advanceCursor, REPETITIONS, NOTES_PER_EXERCISE } from '../js/stick_control_data.js';
+import { startCursor, advanceCursor, REPETITIONS, NOTES_PER_EXERCISE, isRoundBoundary, speedUpTempo } from '../js/stick_control_data.js';
 
 function playNotes(records, cursor, mode, bpm, count, at = 0) {
   for (let i = 0; i < count; i++) {
@@ -66,5 +66,25 @@ describe('Stick Control personal tempo records', () => {
     const records = sanitizeRecords([80, -1, null, 301, '120', 'invalid']);
     expect(records.length).toBe(24);
     expect(records.slice(0,6)).toEqual([80,null,null,null,120,null]);
+  });
+});
+
+describe('Loop Selected auto speed up', () => {
+  it('records the completed BPM before raising tempo; requires twenty more repetitions for the next record', () => {
+    const records = new ExerciseRecords([]);
+    let cursor = startCursor('loop', 6, false), previous = null, bpm = 140, at = 0;
+    for(let i=0;i<total*2+1;i++){
+      records.flush(at);
+      if(isRoundBoundary(previous,cursor,'loop')){
+        expect(records.highest[6]).toBe(bpm);
+        bpm=speedUpTempo(bpm,5);
+      }
+      records.observe(cursor,bpm,at+30/bpm);
+      if(i===total) { expect(bpm).toBe(145); expect(records.highest[6]).toBe(140); }
+      previous=cursor;cursor=advanceCursor(cursor,'loop');at+=30/bpm;
+    }
+    expect(bpm).toBe(150);
+    expect(records.highest[6]).toBe(145);
+    expect(records.highest[7]).toBe(null);
   });
 });

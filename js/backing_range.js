@@ -6,6 +6,37 @@ export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 export const boundarySeconds = (beat, firstBeat, bpm) => firstBeat + beat * beatSeconds(bpm);
 export const snapBeat = (seconds, firstBeat, bpm, total) =>
   clamp(Math.round((seconds - firstBeat) / beatSeconds(bpm)), 0, total);
+// Snap range edits on the musical grid, independent of pixel zoom. The
+// actual final boundary remains reachable when the track ends mid-bar.
+export function snapGridBeat(beat, total, step = 4) {
+  const b = clamp(beat, 0, total);
+  const grid = clamp(Math.round(b / step) * step, 0, Math.floor(total / step) * step);
+  return Math.abs(total - b) < Math.abs(grid - b) ? total : grid;
+}
+export function resizeSnapped(range, side, beat, total, step = 4) {
+  const grid = snapGridBeat(beat, total, step);
+  if (side === 'start') {
+    const max = Math.floor((range.end - 1) / step) * step;
+    return {start: Math.min(grid, max), end: range.end};
+  }
+  const min = (Math.floor(range.start / step) + 1) * step;
+  return {start: range.start, end: Math.min(total, Math.max(grid, min))};
+}
+export function moveSnapped(range, beat, total, step = 4) {
+  const size = range.end - range.start;
+  const max = Math.floor((total - size) / step) * step;
+  const start = clamp(Math.round(beat / step) * step, 0, max);
+  return {start, end: start + size};
+}
+export function nearestBoundary(range, beat) {
+  return Math.abs(beat - range.start) <= Math.abs(beat - range.end) ? 'start' : 'end';
+}
+export function selectSnapped(a, b, total, step = 4) {
+  const start = Math.min(a,b), end = Math.max(a,b);
+  if (end > start) return {start,end};
+  if (start === total) return {start: Math.floor((total - 1) / step) * step, end: total};
+  return {start, end: Math.min(total, start + step)};
+}
 export function beatLabel(beat) {
   const b = Math.floor(Math.max(0,beat));
   return Math.floor(b/4)+1 + '.' + (b%4+1);

@@ -25,9 +25,9 @@ describe('Stick Control practice sequence', () => {
     cursor = advance(cursor, 'all', 23 * REPETITIONS * NOTES_PER_EXERCISE);
     expect(cursor).toEqual(startCursor('all', 0, false));
   });
-  it('loops a selected exercise even beyond the twentieth repetition', () => {
+  it('loops a selected exercise in groups of twenty repetitions', () => {
     const cursor = advance(startCursor('loop', 23, false), 'loop', 35 * NOTES_PER_EXERCISE);
-    expect(cursor).toMatchObject({ exercise: 23, repetition: 36, note: 0 });
+    expect(cursor).toMatchObject({ exercise: 23, repetition: 16, note: 0 });
   });
   it('uses quarter-note BPM for the eighth note duration', () => {
     expect(eighthNoteSeconds(120)).toBe(0.25);
@@ -54,13 +54,15 @@ describe('practice controls', () => {
     expect([0,1,2,3].map(n => shouldClick(8,n))).toEqual([true,true,true,true]);
     expect(shouldClick(0,0)).toBe(false);
   });
-  it('adds BPM only at the end of a complete standard cycle, not an exercise or loop boundary', async () => {
+  it('identifies complete Standard cycles and blocks of twenty in Loop Selected', async () => {
     const { speedUpTempo, isRoundBoundary, formatElapsed } = await import('../js/stick_control_data.js');
     const end = {exercise: 23, repetition: 20, note: 15, countIn: 0};
     const next = advanceCursor(end, 'all');
     expect(isRoundBoundary(end,next,'all')).toBe(true);
     expect(isRoundBoundary({...end,exercise:22},{...next,exercise:23},'all')).toBe(false);
-    expect(isRoundBoundary(end,advanceCursor(end,'loop'),'loop')).toBe(false);
+    expect(isRoundBoundary(end,advanceCursor(end,'loop'),'loop')).toBe(true);
+    const earlier={...end,repetition:19};
+    expect(isRoundBoundary(earlier,advanceCursor(earlier,'loop'),'loop')).toBe(false);
     expect(speedUpTempo(80, 5)).toBe(85);
     expect(speedUpTempo(298, 5)).toBe(300);
     expect(formatElapsed(125.98)).toBe('2:05');

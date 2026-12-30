@@ -1,4 +1,4 @@
-import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE } from './stick_control_data.js?v=3';
+import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE } from './stick_control_data.js?v=4';
 
 export function sanitizeRecords(saved) {
   return Array.from({length: EXERCISES.length}, (_, i) => {
@@ -28,7 +28,7 @@ export class ExerciseRecords {
     const { exercise, repetition, note } = cursor;
     const prev = this.previous;
     const contiguous = prev?.exercise === exercise &&
-      ((note === 0 && prev.note === NOTES_PER_EXERCISE - 1 && repetition === prev.repetition + 1) ||
+      ((note === 0 && prev.note === NOTES_PER_EXERCISE - 1 && repetition === (prev.repetition % REPETITIONS) + 1) ||
       (note > 0 && repetition === prev.repetition && note === prev.note + 1));
     if (exercise !== this.exercise || bpm !== this.bpm || !contiguous) {
       this.exercise = exercise;

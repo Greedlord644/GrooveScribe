@@ -70,9 +70,10 @@
 .loop-track-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 7px; margin-bottom: 12px; }
 .loop-track-title strong { font-size: 16px; overflow-wrap: anywhere; }
 .loop-track-title span { color: #596970; font-size: 13px; }
-.loop-wave-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 6px; }
+.loop-wave-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 6px; }
 .loop-wave-toolbar label { display: flex; align-items: center; gap: 6px; color: #53636b; font-size: 12px; }
 .backing-loop-dialog .loop-wave-toolbar select { width: 75px; padding: 4px 6px; }
+.backing-loop-dialog .loop-wave-toolbar select[data-loop="snap"] { width: 126px; }
 .loop-cursor { font-variant-numeric: tabular-nums; color: #36576a; font-weight: bold; font-size: 13px; }
 .loop-wave-scroll { overflow-x: auto; overflow-y: hidden; border: 1px solid #aebcc4; border-radius: 6px; background: #edf2f5; }
 .loop-wave-content { position: relative; width: 100%; height: 156px; touch-action: none; user-select: none; cursor: crosshair; }

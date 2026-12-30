@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { snapGridBeat, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -168,5 +168,57 @@ describe('music leveling and groove links',()=>{
       linkBacking('other',track,preset);unlinkBacking('other');expect(readBackingLinks().other).toBe(undefined);
       removeBackingLinks('t','p');expect(readBackingLinks()).toEqual({});
     }finally{if(original===undefined)delete globalThis.localStorage;else globalThis.localStorage=original;}
+  });
+});
+
+describe('loop editor snapping',()=>{
+  it('snaps to downbeats or quarters, independent of zoom, including the final partial bar',()=>{
+    for(const width of [400,800,4000,25600]){
+      const raw=(13.1/100*width)/width*100;
+      expect(snapGridBeat(raw,100,4)).toBe(12);
+      expect(snapGridBeat(raw,100,1)).toBe(13);
+    }
+    expect(snapGridBeat(18.9,19,4)).toBe(19);
+    expect(selectSnapped(12,12,100,4)).toEqual({start:12,end:16});
+    expect(selectSnapped(19,19,19,4)).toEqual({start:16,end:19});
+  });
+  it('keeps snapped handles separated and moves a loop without changing its duration',()=>{
+    expect(resizeSnapped({start:8,end:16},'start',15.8,100,4)).toEqual({start:12,end:16});
+    expect(resizeSnapped({start:8,end:16},'end',8.4,100,4)).toEqual({start:8,end:12});
+    expect(resizeSnapped({start:8,end:16},'end',10.2,100,1)).toEqual({start:8,end:10});
+    expect(moveSnapped({start:8,end:16},22.1,100,4)).toEqual({start:24,end:32});
+    expect(moveSnapped({start:8,end:16},99,100,4)).toEqual({start:92,end:100});
+  });
+  it('moves the boundary closest to each double-click, including outside the loop',()=>{
+    const r={start:16,end:32};
+    expect(nearestBoundary(r,13)).toBe('start');
+    expect(nearestBoundary(r,19)).toBe('start');
+    expect(nearestBoundary(r,29)).toBe('end');
+    expect(nearestBoundary(r,37)).toBe('end');
+    const next=resizeSnapped(r,nearestBoundary(r,29),29,100,4);
+    expect(next).toEqual({start:16,end:28});
+    expect(nearestBoundary(next,12)).toBe('start');
+  });
+});
+
+import { normalizePreferences, selectedMusicVolume, rememberMusicVolume } from '../js/backing_ui.js';
+describe('per-track music volume',()=>{
+  it('migrates the old selected track and stores independent settings for each track and practice view',()=>{
+    const groove=normalizePreferences({track:'A',volumes:{music:.7,drums:.4,click:.8}});
+    const stick=normalizePreferences({track:'A',volumes:{music:.9}});
+    expect(selectedMusicVolume(groove)).toBe(.7);
+    groove.track='B';
+    expect(selectedMusicVolume(groove)).toBe(1);
+    rememberMusicVolume(groove,1.3);
+    groove.track='A';
+    expect(selectedMusicVolume(groove)).toBe(.7);
+    expect(selectedMusicVolume(stick)).toBe(.9);
+    rememberMusicVolume(groove,0);
+    const restored=normalizePreferences(JSON.parse(JSON.stringify(groove)));
+    expect(selectedMusicVolume(restored)).toBe(0);
+    restored.track='B';
+    expect(selectedMusicVolume(restored)).toBe(1.3);
+    expect(restored.volumes.drums).toBe(.4);
+    expect(restored.volumes.click).toBe(.8);
   });
 });

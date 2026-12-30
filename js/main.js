@@ -12,7 +12,7 @@ import { GrooveWriter } from './groove_writer.js?v=8';
 import { GrooveUtils } from './groove_utils.js?v=6';
 import { grooves } from './grooves.js';
 import { installGroovePractice } from './groove_practice.js?v=2';
-import { installGrooveBacking } from './backing_ui.js?v=6';
+import { installGrooveBacking } from './backing_ui.js?v=7';
 import { installPersonalGrooves } from './personal_grooves.js?v=5';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
@@ -70,6 +70,26 @@ if (utils.is_touch_device()) {
 
 // Dynamic content regions previously built with document.write.
 fillContainer('PermutationOptions', myGrooveWriter.HTMLforPermutationOptions());
+const permutationButton = document.getElementById('permutationAnchor');
+const permutationToggle = document.getElementById('togglePermutations');
+const permutationKey = 'groovescribe.showPermutations.v1';
+let showPermutations = false;
+try { showPermutations = localStorage.getItem(permutationKey) === 'true'; } catch {}
+function renderPermutations() {
+  permutationButton.style.display = showPermutations ? '' : 'none';
+  permutationToggle.textContent = showPermutations ? 'Hide Permutations' : 'Show Permutations';
+}
+function togglePermutations() {
+  showPermutations = !showPermutations;
+  if (!showPermutations) myGrooveWriter.permutationPopupClick('none');
+  renderPermutations();
+  try { localStorage.setItem(permutationKey, String(showPermutations)); } catch {}
+}
+permutationToggle.addEventListener('click', togglePermutations);
+permutationToggle.addEventListener('keydown', event => {
+  if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();togglePermutations();}
+});
+renderPermutations();
 
 let gridHTML = '';
 for (let m = 1; m <= myGrooveWriter.numberOfMeasures(); m++) {

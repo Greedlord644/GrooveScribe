@@ -1,7 +1,7 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=6';
-import { ExerciseRecords } from './stick_control_records.js?v=1';
-import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=3';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=7';
+import { ExerciseRecords } from './stick_control_records.js?v=2';
+import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=4';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +17,6 @@ const speedUp = $('sc-speed-up');
 const speedSettings = $('sc-speed-settings');
 const speedDialog = $('sc-speed-dialog');
 const speedAmount = $('sc-speed-amount');
-const fullscreenButton = $('sc-fullscreen');
 const countIn = $('sc-count-in');
 const leftColumn = $('sc-left'), rightColumn = $('sc-right');
 const score = $('sc-current-score');
@@ -26,6 +25,7 @@ const tempoKey = 'groovescribe.stickTempo.v1';
 const countInKey = 'groovescribe.countIn.v1';
 const clickKey = 'groovescribe.stickClick.v1';
 const frequencyKey = 'groovescribe.stickClickFrequency.v2';
+const soloKey = 'groovescribe.stickSolo.v1';
 const speedKey = 'groovescribe.stickSpeedSettings.v1';
 const cards = [];
 let mode = 'all';
@@ -93,12 +93,16 @@ updateTempo(savedTempo || previous.get('Tempo') || 80);
 countIn.checked = read(countInKey) === 'true';
 function setFrequency(value) {
   frequency = [0,4,8].includes(Number(value)) ? Number(value) : 0;
-  if (!frequency) solo.checked = false;
+  if (!frequency) { solo.checked = false; write(soloKey, false); }
   frequencyButtons.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.frequency) === frequency)));
   write(frequencyKey, frequency);
 }
 const savedFrequency = read(frequencyKey);
+const savedSolo = read(soloKey) === 'true';
 setFrequency(savedFrequency ?? (read(clickKey) === 'true' ? 4 : read(clickKey) === 'false' ? 0 : Number(previous.get('MetronomeFreq')) === 8 ? 8 : Number(previous.get('MetronomeFreq')) > 0 ? 4 : 0));
+solo.checked = savedSolo;
+if (solo.checked && !frequency) setFrequency(4);
+write(soloKey, solo.checked);
 try {
   const settings = JSON.parse(read(speedKey) || '{}');
   speedAmount.value = settings.amount ?? 5;
@@ -135,7 +139,6 @@ function isFullscreen() {
 }
 function syncFocusMode() {
   const full = isFullscreen();
-  fullscreenButton.textContent = full ? 'Exit full screen' : 'Full screen';
   const focus = full && running;
   const wasFocused = document.body.classList.contains('sc-focus-mode');
   document.body.classList.toggle('sc-focus-mode', focus);
@@ -154,7 +157,6 @@ async function toggleFullscreen() {
   } catch { setStatus('Use F11 to enter full screen.'); }
   syncFocusMode();
 }
-fullscreenButton.addEventListener('click', () => void toggleFullscreen());
 window.addEventListener('resize', syncFocusMode);
 document.addEventListener('fullscreenchange', syncFocusMode);
 syncFocusMode();
@@ -220,7 +222,7 @@ function showCursor(cursor, highlight) {
   }
   $('sc-next-title').textContent = 'Exercise ' + (upcoming + 1);
   $('sc-next-highest').textContent = recordLabel(upcoming);
-  $('sc-repeat').textContent = mode === 'all' ? repetition + ' / ' + REPETITIONS : repetition + ' / ∞';
+  $('sc-repeat').textContent = repetition + ' / ' + REPETITIONS;
   if (currentNote >= 0) {
     score.querySelector('[data-note="' + currentNote + '"]')?.classList.remove('is-playing');
   }
@@ -269,7 +271,7 @@ function schedule() {
     const cursor = nextCursor;
     const wrap = isRoundBoundary(lastScheduledCursor, cursor, mode);
     let autoTempo = null;
-    if (wrap && completeRoundEligible && speedUp.checked) {
+    if (wrap && (mode === 'loop' || completeRoundEligible) && speedUp.checked) {
       autoTempo = speedUpTempo(scheduledTempo, speedAmount.value);
       scheduledTempo = autoTempo;
     }
@@ -427,7 +429,7 @@ bpmInput.addEventListener('change', () => updateTempo(bpmInput.value));
 slider.addEventListener('input', () => updateTempo(slider.value));
 countIn.addEventListener('change', () => write(countInKey, countIn.checked));
 frequencyButtons.forEach(button => button.addEventListener('click', () => setFrequency(button.dataset.frequency)));
-solo.addEventListener('change', () => { if (solo.checked && !frequency) setFrequency(4); });
+solo.addEventListener('change', () => { if (solo.checked && !frequency) setFrequency(4); write(soloKey, solo.checked); });
 $('sc-down').addEventListener('click', () => updateTempo(tempo - 1));
 $('sc-up').addEventListener('click', () => updateTempo(tempo + 1));
 speedUp.addEventListener('change', () => {
