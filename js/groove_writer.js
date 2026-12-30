@@ -2165,6 +2165,7 @@ function GrooveWriter() {
   // update the current URL so that reloads and history traversal and link shares and bookmarks work correctly
   root.updateCurrentURL = function () {
     var newURL = get_FullURLForPage();
+    if (document.body.classList.contains('ladder-page')) newURL += '&Exercise=subdivision-ladder';
     var newTitle = false;
 
     root.AddFullURLToUndoStack(newURL);
@@ -2805,7 +2806,7 @@ function GrooveWriter() {
       ) {
         switch (e.which) {
           case 90: // ctrl-z
-            if (e.ctrlKey) {
+            if (e.ctrlKey && !document.body.classList.contains('ladder-page')) {
               // ctrl-z
               root.undoCommand();
               return false;
@@ -2813,7 +2814,7 @@ function GrooveWriter() {
             break;
 
           case 89: // ctrl-y
-            if (e.ctrlKey) {
+            if (e.ctrlKey && !document.body.classList.contains('ladder-page')) {
               // ctrl-y
               root.redoCommand();
               return false;

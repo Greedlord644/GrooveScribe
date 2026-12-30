@@ -21,3 +21,32 @@ describe('Subdivision ladder',()=>{
     expect(abc.includes('(3')).toBe(true);
   });
 });
+
+import { isLadderPage, ladderNoteAtProgress, renderLadderScore } from '../js/subdivision_ladder.js';
+
+describe('Dedicated ladder view', () => {
+  it('distinguishes the standalone practice route from an ordinary groove', () => {
+    expect(isLadderPage('?Tempo=145&Exercise=subdivision-ladder')).toBe(true);
+    expect(isLadderPage('?title=Subdivision%20ladder')).toBe(false);
+  });
+  it('maps every note and each bar boundary to the correct highlight', () => {
+    let index = 0;
+    [12,6,4,3].forEach((step, bar) => {
+      for (let tick = 0; tick < 48; tick += step) {
+        expect(ladderNoteAtProgress((bar*48+tick)/192)).toBe(index);
+        expect(ladderNoteAtProgress((bar*48+tick+.1)/192)).toBe(index);
+        index++;
+      }
+    });
+    expect(ladderNoteAtProgress(1)).toBe(-1);
+    expect(ladderNoteAtProgress(-1)).toBe(-1);
+  });
+  it('engraves all 40 notes in a single responsive staff and highlights just one', () => {
+    const svg = renderLadderScore(42, 16);
+    expect((svg.match(/<svg /g)||[]).length).toBe(1);
+    expect((svg.match(/<ellipse /g)||[]).length).toBe(40);
+    expect((svg.match(/ladder-note-highlight highlighted/g)||[]).length).toBe(1);
+    expect(svg.includes('id="abcNoteNum_42_16" class="ladder-note-highlight highlighted"')).toBe(true);
+    expect((svg.match(/>3<\/text>/g)||[]).length).toBe(4);
+  });
+});

@@ -1,10 +1,7 @@
 // A regular editable GrooveScribe groove: 48 ticks per 4/4 bar support
 // straight quarters/eighths/sixteenths and eighth-note triplets together.
-export function subdivisionLadderQuery(tempo, metronomeFrequency) {
-  const pattern=[12,6,4,3].map(step=>Array.from({length:48},(_,i)=>i%step===0?'o':'-').join('')).join('|');
-  const empty=Array(4).fill('-'.repeat(48)).join('|');
-  return '?TimeSig=4/4&Div=48&measures=4&Tempo='+encodeURIComponent(tempo)+'&Swing=0&MetronomeFreq='+encodeURIComponent(metronomeFrequency)+'&title=Subdivision%20ladder&S='+encodeURIComponent(pattern)+'&H='+encodeURIComponent(empty)+'&K='+encodeURIComponent(empty);
-}
+import { ladderPageQuery, isLadderPage, LADDER_PAGE, LADDER_RETURN_KEY } from './subdivision_ladder.js?v=1';
+export const subdivisionLadderQuery = ladderPageQuery;
 export function installExercises(writer) {
   const utils=writer.myGrooveUtils;
   const anchor=document.getElementById('exercisesAnchor');
@@ -25,13 +22,11 @@ export function installExercises(writer) {
   });
   document.getElementById('subdivisionLadder').addEventListener('click',()=>{
     close();
+    if(isLadderPage(window.location.search)) return;
     if(globalThis.MIDI?.Player)utils.stopMIDI_playback();
     const tempo=utils.getTempo(),frequency=writer.getMetronomeFrequency();
-    writer.permutationPopupClick('none');
-    writer.loadNewGroove(subdivisionLadderQuery(tempo,frequency));
-    if(!utils.shouldMIDIRepeat)utils.repeatMIDI_playback();
-    window.dispatchEvent(new CustomEvent('gs:exercise-loaded'));
-    window.scrollTo(0,0);
+    try { sessionStorage.setItem(LADDER_RETURN_KEY, window.location.search); } catch {}
+    window.location.href='./index.html'+subdivisionLadderQuery(tempo,frequency)+'&Exercise='+LADDER_PAGE+'&Mode=view';
   });
   menu.addEventListener('keydown',event=>{
     event.stopPropagation();

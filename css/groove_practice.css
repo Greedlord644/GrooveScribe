@@ -74,3 +74,55 @@ body.groove-focus-mode { background: #393939; min-height: 100vh; height: auto; }
 #midiExportWarningDialog { width: min(390px, calc(100vw - 60px)); }
 #midiExportWarningText { white-space: pre-line; line-height: 1.5; }
 #midiExportWarningOk { background: #404040; color: white; border-color: #404040; }
+
+/* Dedicated, non-editing Subdivision ladder practice view. */
+#ladderBack, #ladderHeader { display: none; }
+body.ladder-page #GrooveWriter { min-width: 0; min-height: 100vh; }
+.ladder-page #LeftHandNav,
+.ladder-page #logoTextUpperLeft,
+.ladder-page #groovesAnchor,
+.ladder-page #permutationAnchor,
+.ladder-page #helpAnchor,
+.ladder-page #RightHandContent > .nonPrintable { display: none !important; }
+.ladder-page #TopNav, .ladder-page #midiPlayer {
+  left: 0; margin-left: 0; width: 100%; max-width: none;
+}
+.ladder-page #ladderBack {
+  display: inline-block; vertical-align: top; margin: 13px 10px 0 14px;
+  color: #fff; font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap;
+}
+.ladder-page #ladderBack:hover, #ladderEdit:hover { text-decoration: underline; }
+.ladder-page #RightHandContent {
+  top: 98px; left: 0; width: 100%; min-height: calc(100vh - 98px);
+  height: auto; overflow: visible; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  padding: 28px clamp(12px, 3vw, 48px) 70px;
+}
+.ladder-page #RightHandContent > .Printable { width: min(100%, 1720px); }
+.ladder-page #ladderHeader {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin: 0 3px 14px; color: #eee; gap: 12px;
+}
+.ladder-page #ladderHeader h1 { margin: 0; font-size: 23px; font-weight: 600; }
+.ladder-page #ladderEdit { font-size: 13px; color: #ccc; text-decoration: none; }
+.ladder-page #sheetMusicDiv {
+  box-sizing: border-box; max-width: none; padding: 14px 12px 9px;
+  background: #f9f8f5; border-radius: 12px;
+  box-shadow: 0 3px 14px #0003; overflow: hidden;
+}
+.ladder-page #svgTarget { background: transparent; color: #171717; }
+.ladder-page #RightHandContent .svgTarget svg.ladder-score {
+  display: block; width: 100%; height: auto; margin: 0;
+}
+.ladder-note-highlight { fill: transparent; }
+.ladder-note-highlight.highlighted { fill: #f0c84b; fill-opacity: .56; }
+.ladder-page.groove-focus-mode #RightHandContent {
+  top: 0; min-height: 100vh; padding: 20px clamp(8px, 2.5vw, 40px);
+}
+.ladder-page.groove-focus-mode #ladderHeader { display: none; }
+.ladder-page.groove-focus-mode #sheetMusicDiv { padding: 18px 10px 12px; }
+@media (max-width: 850px) {
+  .ladder-page #ladderBack { font-size: 13px; margin-inline: 5px; }
+  .ladder-page #metronomeLabel { display: none; }
+  .ladder-page #RightHandContent { padding-inline: 8px; }
+}
