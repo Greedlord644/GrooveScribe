@@ -1,6 +1,7 @@
 // Custom personal groove library for Groove Scribe. GPL v2.
 import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove } from './personal_groove_data.js?v=2';
 
+import { parseGrooveLink, resolveGrooveLink, nextImportName } from './groove_import.js?v=1';
 import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
 
 const STORAGE_KEY = 'groovescribe.personalGrooves.v1';
@@ -31,7 +32,13 @@ export function installPersonalGrooves(writer, builtIns) {
     '<form class="pg-form"><label for="pg-name">Save current groove</label>' +
     '<div class="pg-input-row"><input id="pg-name" maxlength="100" placeholder="Groove name" required autocomplete="off">' +
     '<button type="submit" class="pg-primary">Save new</button></div></form>' +
-    '<p class="pg-status" role="status" aria-live="polite"></p>' +
+    '<details class="pg-import"><summary>Import from link</summary>' +
+    '<form class="pg-import-form"><label for="pg-import-urls">GrooveScribe links (one per line)</label>' +
+    '<textarea id="pg-import-urls" rows="3" placeholder="https://www.mikeslessons.com/groove/?…"></textarea>' +
+    '<label for="pg-import-group">Add to group</label><select id="pg-import-group"><option value="">Ungrouped</option></select>' +
+    '<button type="submit" class="pg-primary">Import</button>' +
+    '<div class="pg-import-status" role="status" aria-live="polite"></div></form></details>' +
+    '<p class="pg-status"  role="status" aria-live="polite"></p>' +
     '<div class="pg-list" aria-label="My saved grooves"></div>' +
     '<details class="pg-builtins"><summary>Groove Scribe Grooves</summary><div class="pg-original"></div></details>' +
     '<p class="pg-footnote">Saved on this browser and device.</p>';
@@ -39,6 +46,10 @@ export function installPersonalGrooves(writer, builtIns) {
   menu.querySelector('.pg-original').innerHTML = builtIns.getGroovesAsHTML();
   const form = menu.querySelector('.pg-form'), input = menu.querySelector('#pg-name');
   const list = menu.querySelector('.pg-list'), status = menu.querySelector('.pg-status');
+  const importForm=menu.querySelector('.pg-import-form'), importURLs=menu.querySelector('#pg-import-urls'),
+    importGroup=menu.querySelector('#pg-import-group'), importStatus=menu.querySelector('.pg-import-status'),
+    importButton=importForm.querySelector('button[type="submit"]');
+  let importing=false;
   let loadedId = null, library = { items: [], groups: [] }, storageOK = true;
   const openGroups = new Set();
   const close = () => writer.myGrooveUtils.hideContextMenu(menu);
@@ -264,6 +275,10 @@ export function installPersonalGrooves(writer, builtIns) {
     return section;
   }
   function render() {
+    const groupValue=importGroup.value;
+    importGroup.replaceChildren(new Option('Ungrouped',''));
+    for (const group of library.groups) importGroup.append(new Option(group.name,group.id));
+    if (library.groups.some(group=>group.id===groupValue)) importGroup.value=groupValue;
     list.replaceChildren();
     const groupHeader = element('div', 'pg-group-header');
     groupHeader.append(element('strong', '', 'Groups'), button('+ New Group', 'pg-secondary', () => showEditor(groupHeader, 'Group name', '', name => createGroup(name), 'Create')));
@@ -276,6 +291,61 @@ export function installPersonalGrooves(writer, builtIns) {
     else if (!ungrouped.length) list.append(element('p', 'pg-empty', 'All grooves are in groups.'));
     for (const item of ungrouped) list.append(renderRow(item, null));
   }
+
+  importForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (importing) return;
+    const lines=importURLs.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+    if (!lines.length) {importStatus.textContent='Paste at least one groove link.';importURLs.focus();return;}
+    if (lines.length>100) {importStatus.textContent='Import up to 100 links at a time.';return;}
+    importing=true;
+    const groupId=importGroup.value;
+    importButton.disabled=importURLs.disabled=importGroup.disabled=true;
+    const resolved=[], failures=[];
+    try {
+      // A few concurrent resolutions keep batches of short links manageable
+      // without spawning dozens of network requests/frames at once.
+      for (let start=0;start<lines.length;start+=3) {
+        importStatus.textContent='Reading links '+(start+1)+'–'+Math.min(start+3,lines.length)+' of '+lines.length+'…';
+        const batch=await Promise.all(lines.slice(start,start+3).map(async (line,index)=>{
+          try{return {index:start+index,line,result:await resolveGrooveLink(line)};}
+          catch(error){return {index:start+index,line,error};}
+        }));
+        for (const entry of batch) (entry.error?failures:resolved).push(entry);
+      }
+      // Merge into the most recent local library after the asynchronous reads.
+      read();
+      if (!storageOK) { importStatus.textContent='Could not read the library. Nothing was imported.';return;}
+      let items=[...library.items],groups=library.groups,added=0,duplicates=0;
+      const canonical=new Set(items.map(item=>{try{return parseGrooveLink(item.query).query;}catch{return item.query;}}));
+      const newItems=[];
+      const createdAt=now();
+      for (const {result} of resolved) {
+        if (canonical.has(result.query)) {duplicates++;continue;}
+        const item={id:makeId(),name:nextImportName(result.title,items),query:result.query,legend:result.legend,createdAt,updatedAt:createdAt};
+        items.push(item);newItems.push(item);canonical.add(result.query);added++;
+        if (groupId && groups.some(group=>group.id===groupId)) groups=addToGroup(groups,groupId,item.id);
+      }
+      if (added && !save({...library,items:[...newItems,...library.items],groups},'Imported '+added+' groove'+(added===1?'.':'s.'))) {
+        importStatus.textContent='Could not save your library. The links are still here.';return;
+      }
+      if (added && groupId) openGroups.add(groupId);
+      render();
+      importURLs.value=failures.map(entry=>entry.line).join('\n');
+      importStatus.replaceChildren(element('p','',added+' imported · '+duplicates+' already saved · '+failures.length+' failed'));
+      for (const entry of failures) {
+        const row=element('div','pg-import-error');
+        row.append(element('strong','','Link '+(entry.index+1)+': '),document.createTextNode(entry.error.message));
+        if(entry.error.shortURL) {
+          const link=element('a','','Open short link ↗');link.href=entry.error.shortURL;
+          link.target='_blank';link.rel='noopener noreferrer';row.append(document.createTextNode(' '),link);
+        }
+        importStatus.append(row);
+      }
+    } finally {
+      importing=false;importButton.disabled=importURLs.disabled=importGroup.disabled=false;
+    }
+  });
 
   form.addEventListener('submit', event => {
     event.preventDefault();

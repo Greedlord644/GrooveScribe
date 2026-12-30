@@ -23,10 +23,10 @@
 		<meta property="og:image" content="https://mikeslessons.com/groove/images/GScribe_Logo_on_orange.png">
 
 		<link rel="stylesheet" type="text/css" href="font-awesome/4.7.0/css/font-awesome.min.css">
-		<link rel="stylesheet" type="text/css" href="css/share-button.min.css">
+		
 	    <link rel="stylesheet" type="text/css" href="css/groove_writer_orange.css">
 		<link rel="stylesheet" type="text/css" href="css/groove_display_orange.css">
-		<link rel="stylesheet" type="text/css" href="css/personal_grooves.css?v=4">
+		<link rel="stylesheet" type="text/css" href="css/personal_grooves.css?v=5">
 		<link rel="stylesheet" type="text/css" href="css/groove_practice.css?v=5">
 		<link rel="stylesheet" type="text/css" href="css/backing_tracks.css?v=7">
 		<link href='https://fonts.googleapis.com/css?family=Lato:400,700,300' rel='stylesheet' type='text/css'>
@@ -51,7 +51,7 @@
 		<script type="text/javascript" src="./js/pablo.min.js"></script>
 
 		<!-- script for sharing to social sites -->
-		<script src="js/share-button.min.js"></script>
+		
 
 
 		<!-- Minified version: <script src="./js/groove_writer.min.js" type="text/javascript"></script> -->
@@ -421,18 +421,16 @@
 		<div id="fullURLPopup">
 			<span id="fullURLPopupCloseButton" onclick="myGrooveWriter.close_FullURLPopup();"><i class="fa fa-lg fa-times-circle"></i></span>
 			<div id="fullURLPopupTitle">Share Your Groove</div>
-			<div id="fullURLPopupSubTitle">Use this URL to share or save this groove</div>
-			<div id="fullURLPopupSubSubTitle">(You can also bookmark this page)</div>
+			<div id="fullURLPopupSubTitle">This link opens the groove on your GrooveScribe.</div>
+			<div id="fullURLPopupSubSubTitle">The notes and settings are included in the URL.</div>
 			<div id="fullURLPopupCheckboxes">
-				<span><label  id="shortURLLabel" class="fullURLPopupCheckboxLabel"><input type="checkbox" id="shortenerCheckbox" onchange="myGrooveWriter.shortenerCheckboxChanged();">Short URL</label></span>
 				<span><label id="embedCodeLabel" class="fullURLPopupCheckboxLabel"><input type="checkbox" id="embedCodeCheckbox" onchange="myGrooveWriter.embedCodeCheckboxChanged();">Embed Code</label></span>
 			</div>
-			<div id="fullURLPopupTextFieldContainer"><input type="text" id="fullURLPopupTextField"></div>
+			<div id="fullURLPopupTextFieldContainer"><input type="text" id="fullURLPopupTextField" readonly aria-label="Share URL"></div>
 			<br>
 			<div id="shareButtonContainer">
 				<button id="fullURLPopupCopyButton" onclick="myGrooveWriter.copyShareURLToClipboard();">&nbsp;<i class="fa fa-copy"></i> &nbsp;COPY&nbsp;</button>
-				&nbsp; &nbsp; &nbsp;
-				<share-button id="shareButton"></share-button>
+				<span id="shareCopyStatus" role="status"></span>
 			</div>
 		</div>
 
@@ -481,7 +479,7 @@
     </dialog>
 
     <!-- App entry point: ES module that boots the app and runs page-load init. -->
-		<script type="module" src="js/main.js?v=17"></script>
+		<script type="module" src="js/main.js?v=18"></script>
 
 
 	</div>

@@ -208,22 +208,20 @@ export function getGrooveDataFromUrlString(encodedURLData, config = {}) {
  * @returns {string}
  */
 export function getUrlStringFromGrooveData(myGrooveData, url_destination) {
-  var fullURL = window.location.protocol + '//' + window.location.host + window.location.pathname;
+  const current = new URL(window.location.href);
+  current.search = '';
+  current.hash = '';
+  const base = url_destination === 'display'
+    ? new URL('GrooveEmbed.html', current).href
+    : url_destination === 'fullGrooveScribe'
+      ? new URL('index.html', current).href
+      : current.href;
+  return base + getQueryStringFromGrooveData(myGrooveData);
+}
 
-  if (!url_destination) {
-    // then assume it is the groove writer display.  Do nothing
-  } else if (url_destination == 'display') {
-    // asking for the "groove_display" page
-    if (fullURL.includes('index.html')) fullURL = fullURL.replace('index.html', 'GrooveEmbed.html');
-    else if (fullURL.includes('/gscribe'))
-      fullURL = fullURL.replace('/gscribe', '/groove/GrooveEmbed.html');
-    else fullURL += 'GrooveEmbed.html';
-  } else if (url_destination == 'fullGrooveScribe') {
-    // asking for the full GrooveScribe link
-    fullURL = 'https://www.mikeslessons.com/gscribe';
-  }
-
-  fullURL += '?';
+// Export a portable self-contained groove query for saved/imported grooves.
+export function getQueryStringFromGrooveData(myGrooveData) {
+  var fullURL = '?';
 
   if (myGrooveData.debugMode) fullURL += 'Debug=1&';
 
