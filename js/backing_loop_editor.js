@@ -7,7 +7,7 @@ import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, cons
 
 const secs = n => Number(n).toFixed(3);
 const timeText = n => (n<0?'−':'')+Math.floor(Math.abs(n)/60)+':'+(Math.abs(n)%60).toFixed(2).padStart(5,'0');
-const alignmentHelp='Shift the grid by whole beats. Click any downbeat and choose Make cursor beat 1 to align the entire track. Negative offsets add a silent pickup without changing the audio file.';
+const alignmentHelp='Shift the grid by whole beats. Click any downbeat and choose Make cursor beat 1 to align the entire track. Set Snap to Off for precise cursor positioning. Negative offsets add a silent pickup without changing the audio file.';
 
 // At 16× and above every quarter-note label must fit, including on long tracks.
 export function beatGridLayout(zoom, timeline, bpm, total, fullWidth=0) {
@@ -17,6 +17,14 @@ export function beatGridLayout(zoom, timeline, bpm, total, fullWidth=0) {
   const minWidth=zoom>=16?Math.ceil(timeline/beatSeconds(bpm)*minSpacing*zoom/16):0;
   const spacing=beatSeconds(bpm)/timeline*Math.max(fullWidth,minWidth);
   return {font,minWidth,showAllBeats:zoom>=16||spacing>=font*3};
+}
+
+// The selected snap mode alone controls pointer seeks. Opening Align grid
+// must not silently disable snapping.
+export function snapCursorTime(seconds,firstBeat,bpm,total,step){
+  if(step===0)return seconds;
+  const beat=snapGridBeat((seconds-firstBeat)/beatSeconds(bpm),total,step);
+  return boundarySeconds(beat,firstBeat,bpm);
 }
 
 export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
@@ -71,7 +79,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     <div class="loop-preview-controls">
       <button type="button" data-loop="play-start">↤ Play from start</button>
       <button type="button" data-loop="play-loop" title="Start at the loop boundary. Use Space to play or pause from the cursor.">▶ Play from Loop</button>
-      <label><input type="checkbox" data-loop="click"> Preview metronome</label>
+      <label><input type="checkbox" data-loop="click" checked> Preview metronome</label>
     </div>
     <div class="loop-range-heading"><strong data-loop="range-label"></strong><button type="button" data-loop="whole">Whole track</button></div>
     <div class="loop-fields" data-loop="beat-fields">
@@ -220,7 +228,9 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     updateWaveWidth(); drawWave(); renderRange();
   }
   function setRange(next, keepPreview = false) {
-    const normalized = snapStep()===0 ? normalizeFree(next,total) : normalizeRange(next,total);
+    const step=snapStep();
+    const whole=next.start===0&&next.end===total;
+    const normalized=step===0?normalizeFree(next,total):whole?{start:0,end:total}:normalizeSnapped(next,total,step);
     if (normalized.start !== range.start || normalized.end !== range.end) {
       if (!keepPreview) stopPreview();
       range = normalized;
@@ -240,7 +250,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     firstBeat=nextOrigin;
     method=nextMethod;setError('');
     updateGrid();presets=presets.map(p=>({...p,range:normalizeRange(p.range,total)}));
-    updateCursor(keepPosition?position:firstBeat,true);
+    updateCursor(keepPosition?(playing?position:snappedCursor(position)):firstBeat,true);
     lastClick=null;
     if(playing&&keepPosition)void startPreview();
   }
@@ -255,7 +265,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     if(Number.isFinite(old.bpm))bpm=old.bpm;
     el('snap').value=old.snap;
     updateGrid();
-    updateCursor(position,true);
+    updateCursor(playing?position:snappedCursor(position),true);
     lastClick=null;setError('');
     el('alignment-help').textContent=alignmentHelp;
     focusEditor();
@@ -287,7 +297,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     presets=presets.map(p=>({...p,range:remapTempoRange(p.range,oldBpm,next,oldOrigin,nextOrigin,oldTotal,nextTotal)}));
     bpm=next;firstBeat=nextOrigin;total=nextTotal;
     updateGrid();
-    updateCursor(position,true);lastClick=null;setError('');
+    updateCursor(playing?position:snappedCursor(position),true);lastClick=null;setError('');
     if(playing)void startPreview();
     return true;
   }
@@ -398,6 +408,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   const fractionalBeat=t=>(t-firstBeat)/beatSeconds(bpm);
   const snapStep=()=>Number(el('snap').value);
   const snapAt=t=>snapGridBeat(fractionalBeat(t),total,snapStep());
+  const snappedCursor=t=>snapCursorTime(t,firstBeat,bpm,total,snapStep());
   wave.addEventListener('pointerdown', e=>{
     if(e.button!==0||saving)return;
     e.preventDefault();focusEditor();
@@ -425,7 +436,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     if(e.type==='pointerup'){
       dragTo(e);
       if(!drag.moved){
-        const playing=!!preview;
+        const playing=!!preview||previewStarting;
         const t=point(e),now=performance.now();
         const double=lastClick && now-lastClick.at<420 && Math.abs(e.clientX-lastClick.x)<8 && Math.abs(e.clientY-lastClick.y)<8;
         stopPreview();
@@ -436,8 +447,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
           updateCursor(beatTime(range[side]));
         }else{
           lastClick={at:now,x:e.clientX,y:e.clientY};
-          // Fine first-beat alignment remains available in the alignment panel.
-          updateCursor(el('alignment').open||snapStep()===0?t:beatTime(snapAt(t)));
+          updateCursor(snappedCursor(t));
         }
         if(playing)void startPreview();
       }else lastClick=null;
@@ -475,7 +485,12 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     scroll.scrollLeft = center * wave.clientWidth - scroll.clientWidth / 2;
     drawWave(); renderRange(); focusEditor(); lastClick=null;
   });
-  el('snap').addEventListener('change',()=>{if(snapStep()>0&&!(range.start===0&&range.end===total))setRange(normalizeSnapped(range,total,snapStep()));else renderRange();focusEditor();lastClick=null;});
+  el('snap').addEventListener('change',()=>{
+    if(snapStep()>0&&!(range.start===0&&range.end===total))setRange(normalizeSnapped(range,total,snapStep()));
+    else renderRange();
+    if(!preview&&!previewStarting)updateCursor(snappedCursor(cursor),true);
+    focusEditor();lastClick=null;
+  });
   el('whole').addEventListener('click', () => {setRange({start:0,end:total});focusEditor();});
   function playFrom(position,fromStart=false){
     if(saving)return;
@@ -605,7 +620,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     dialog.querySelector('#loop-title').textContent=importing?'Edit imported track':'Loop editor';
     cursor = boundarySeconds(range.start, firstBeat, bpm);
     el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = isOffGrid(range)||track.snapMode===0?'0':total<4||track.snapMode===1||(range.start%4!==0 || (range.end%4!==0 && !(range.start===0&&range.end===total)))?'1':'4'; lastClick=null; wave.style.width = '100%';
-    el('alignment').open = false; el('click').checked = false;stopTempoDetection(true);
+    el('alignment').open = false; el('click').checked = true;stopTempoDetection(true);
     el('alignment-help').textContent = alignmentHelp;
     setError(''); peaks = waveformPeaks(source);
     dialog.showModal(); updateGrid(); scroll.scrollLeft = 0; focusEditor();

@@ -176,6 +176,22 @@ describe('music leveling and groove links',()=>{
 });
 
 describe('loop editor snapping',()=>{
+  it('snaps pointer seeks to the selected grid regardless of panel state, zoom or alignment',()=>{
+    const bpm=103.15,total=420,period=60/bpm;
+    for(const firstBeat of [-1.008,.054,0]){
+      const raw=boundarySeconds(97,firstBeat,bpm)+period*.29;
+      // Convert the visual x coordinate back to audio time at several zooms.
+      const axisStart=Math.min(0,firstBeat),span=total*period+Math.max(0,firstBeat);
+      for(const width of [400,6400,25600,102400]){
+        const left=-width*.2;
+        const x=left+(raw-axisStart)/span*width;
+        const time=axisStart+(x-left)/width*span;
+        expect(snapCursorTime(time,firstBeat,bpm,total,1)).toBeCloseTo(boundarySeconds(97,firstBeat,bpm),8);
+        expect(snapCursorTime(time,firstBeat,bpm,total,4)).toBeCloseTo(boundarySeconds(96,firstBeat,bpm),8);
+        expect(snapCursorTime(time,firstBeat,bpm,total,0)).toBeCloseTo(raw,8);
+      }
+    }
+  });
   it('snaps to downbeats or quarters, independent of zoom, excluding incomplete bars in Bar mode',()=>{
     for(const width of [400,800,4000,25600]){
       const raw=(13.1/100*width)/width*100;
@@ -277,7 +293,7 @@ describe('preview from cursor',()=>{
 });
 
 import { normalizeTrackGroups,trackGroupsForPicker,resolveImportGroup,assignImportedTrackGroup } from '../js/backing_ui.js';
-import { beatGridLayout } from '../js/backing_loop_editor.js';
+import { beatGridLayout, snapCursorTime } from '../js/backing_loop_editor.js';
 describe('waveform zoom grid',()=>{
   it('shows every quarter note at 16× or higher, even on very long tracks',()=>{
     let previousWidth=0;
