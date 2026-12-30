@@ -14,6 +14,17 @@ export function validGridOrigin(seconds,duration,bpm) {
   return Number.isFinite(seconds)&&seconds>=-barSeconds(bpm)-1e-7&&seconds<duration;
 }
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+// Independent, session-local history of grid edits. Include affected loop
+// boundaries so undo also restores a selection that was clamped by a shift.
+export class GridAlignmentHistory {
+  constructor(){this.entries=[];}
+  get available(){return this.entries.length>0;}
+  record({firstBeat,method,total,range,presets,snap}){
+    this.entries.push({firstBeat,method,total,range:{...range},
+      presets:presets.map(p=>({...p,range:{...p.range}})),snap});
+  }
+  undo(){return this.entries.pop()||null;}
+}
 export const boundarySeconds = (beat, firstBeat, bpm) => firstBeat + beat * beatSeconds(bpm);
 export const snapBeat = (seconds, firstBeat, bpm, total) =>
   clamp(Math.round((seconds - firstBeat) / beatSeconds(bpm)), 0, total);
@@ -151,6 +162,20 @@ export function remapAfterCut(range, cut, newTotal) {
   const map = b => b <= cut.start ? b : b >= cut.end ? b-(cut.end-cut.start) : cut.start;
   const start=map(range.start),end=map(range.end);
   return end>start ? normalizeRange({start,end},newTotal) : null;
+}
+
+// A selection can include both the virtual pickup before time zero and
+// real samples. Removing virtual silence changes the origin, not the file.
+export function planTimelineCut(firstBeat,bpm,range,duration) {
+  const from=boundarySeconds(range.start,firstBeat,bpm);
+  const to=boundarySeconds(range.end,firstBeat,bpm);
+  const virtual=Math.max(0,Math.min(0,to)-Math.min(0,from));
+  const audioFrom=clamp(from,0,duration),audioTo=clamp(to,0,duration);
+  const audioCut=audioTo-audioFrom>1e-9?{from:audioFrom,to:audioTo}:null;
+  if(!audioCut&&virtual<=1e-9)throw Error('Select audio or leading silence to delete.');
+  const nextOrigin=firstBeat<0?Math.min(0,firstBeat+virtual):firstBeat;
+  return {firstBeat:Math.abs(nextOrigin)<1e-9?0:nextOrigin,audioCut,virtual,
+    cursor:from<0?Math.min(0,to):from};
 }
 
 // Cut from the working audio, preserving its original uploaded file. Store

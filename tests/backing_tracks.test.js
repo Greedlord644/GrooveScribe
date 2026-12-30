@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { downbeatOrigin, validGridOrigin, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -471,5 +471,68 @@ describe('non-destructive track grid alignment',()=>{
     expect(previewLeadAudio(whole,9)).toBe(null);
     expect(previewPositionAt(whole,1)).toBe(0);
     expect(previewPositionAt(whole,10)).toBe(-1);
+  });
+});
+
+describe('grid undo and virtual pickup cuts',()=>{
+  it('undoes multiple grid adjustments in reverse order including clipped loop boundaries',()=>{
+    const history=new GridAlignmentHistory();
+    const before={firstBeat:0,method:'auto',total:8,range:{start:0,end:8},
+      presets:[{id:'p',range:{start:4,end:8}}],snap:'4'};
+    history.record(before);
+    history.record({...before,firstBeat:-.5,method:'manual',total:9,range:{start:0,end:9}});
+    before.range.end=4;before.presets[0].range.end=5;
+    expect(history.available).toBe(true);
+    const second=history.undo();
+    expect(second.firstBeat).toBe(-.5);
+    expect(second.range).toEqual({start:0,end:9});
+    const first=history.undo();
+    expect(first).toEqual({firstBeat:0,method:'auto',total:8,range:{start:0,end:8},
+      presets:[{id:'p',range:{start:4,end:8}}],snap:'4'});
+    expect(history.available).toBe(false);
+    expect(history.undo()).toBe(null);
+  });
+  it('removes just virtual silence without modifying the uploaded audio or recording a physical cut',()=>{
+    const plan=planTimelineCut(-1,120,{start:0,end:1},4);
+    expect(plan).toEqual({firstBeat:-.5,audioCut:null,virtual:.5,cursor:-.5});
+    expect(automaticLoopBeats(4,120,plan.firstBeat)).toBe(9);
+    const source=audioFixture(4000,1000,i=>.1+i/10000);
+    const ctx=fakeContext(source);
+    const loop=makeLoopBuffer(ctx,source,plan.firstBeat,120,{start:0,end:9},false);
+    expect(loop.getChannelData(0).slice(500)).toEqual(source.getChannelData(0));
+    expect(planTimelineCut(-1,120,{start:0,end:2},4).firstBeat).toBe(0);
+  });
+  it('deletes a selection crossing virtual silence and audio, then reloads the same cut and aligned grid',async()=>{
+    const source=audioFixture(4000,1000,i=>.1+i/10000),ctx=fakeContext(source);
+    const range={start:0,end:4};
+    const plan=planTimelineCut(-1,120,range,source.duration);
+    expect(plan).toEqual({firstBeat:0,audioCut:{from:0,to:1},virtual:1,cursor:0});
+    const next=cutAudio(ctx,source,plan.audioCut);
+    expect(next.duration).toBe(3);
+    expect(next.getChannelData(0)).toEqual(source.getChannelData(0).slice(1000));
+    const total=automaticLoopBeats(next.duration,120,plan.firstBeat);
+    expect(total).toBe(6);
+    expect(remapAfterCut({start:4,end:8},range,total)).toEqual({start:0,end:4});
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{},normalize:noNormalization});
+    expect(await audio.load({name:'Cut pickup',file,bpm:120,start:plan.firstBeat,rangeVersion:2,cuts:[plan.audioCut]})).toBe(true);
+    expect(audio.source.getChannelData(0)).toEqual(next.getChannelData(0));
+    expect(audio.track.start).toBe(0);
+    expect(audio.totalBeats).toBe(total);
+  });
+  it('preserves any unselected virtual lead-in and handles ordinary audio cuts unchanged',()=>{
+    const crossing=planTimelineCut(-1,120,{start:1,end:3},4);
+    expect(crossing).toEqual({firstBeat:-.5,audioCut:{from:0,to:.5},virtual:.5,cursor:0});
+    expect(planTimelineCut(-1,120,{start:4,end:6},4)).toEqual({
+      firstBeat:-1,audioCut:{from:1,to:2},virtual:0,cursor:1});
+  });
+  it('starts directly at the selected loop boundary without any lead audio and repeats',()=>{
+    for(const [origin,range] of [[-.5,{start:0,end:8}],[0,{start:8,end:16}]]){
+      const from=boundarySeconds(range.start,origin,120),end=boundarySeconds(range.end,origin,120);
+      const plan=previewPlan(from,from,end,20,end-from,Math.min(0,origin));
+      expect(plan.leadDuration).toBe(0);
+      expect(plan.loopOffset).toBe(0);
+      expect(previewPositionAt(plan,0)).toBe(from);
+      expect(previewPositionAt(plan,end-from)).toBe(from);
+    }
   });
 });
