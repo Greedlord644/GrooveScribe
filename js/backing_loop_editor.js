@@ -12,7 +12,7 @@ export function beatGridLayout(zoom, timeline, bpm, total, fullWidth=0) {
   const font=Math.min(15,Math.max(10,10+Math.log2(zoom)));
   const labelLength=String(Math.floor(total/4)+1).length+2;
   const minSpacing=Math.ceil(font*.7*labelLength+8);
-  const minWidth=zoom>=16?Math.ceil(timeline/beatSeconds(bpm)*minSpacing):0;
+  const minWidth=zoom>=16?Math.ceil(timeline/beatSeconds(bpm)*minSpacing*zoom/16):0;
   const spacing=beatSeconds(bpm)/timeline*Math.max(fullWidth,minWidth);
   return {font,minWidth,showAllBeats:zoom>=16||spacing>=font*3};
 }

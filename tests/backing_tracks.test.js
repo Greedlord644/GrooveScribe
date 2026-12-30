@@ -280,10 +280,13 @@ import { normalizeTrackGroups,trackGroupsForPicker,resolveImportGroup,assignImpo
 import { beatGridLayout } from '../js/backing_loop_editor.js';
 describe('waveform zoom grid',()=>{
   it('shows every quarter note at 16× or higher, even on very long tracks',()=>{
+    let previousWidth=0;
     for(const zoom of [16,32,64,128,256]){
       const layout=beatGridLayout(zoom,600,180,1800,800*zoom);
       expect(layout.showAllBeats).toBe(true);
       expect(layout.minWidth/1800).toBeGreaterThan(layout.font*3);
+      expect(layout.minWidth).toBeGreaterThan(previousWidth);
+      previousWidth=layout.minWidth;
     }
     const fit=beatGridLayout(8,600,180,1800,6400);
     expect(fit.showAllBeats).toBe(false);
