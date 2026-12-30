@@ -15,7 +15,7 @@ import { installGroovePractice } from './groove_practice.js?v=2';
 import { installGrooveBacking } from './backing_ui.js?v=8';
 import { installExercises } from './exercises.js?v=3';
 import { isLadderPage, ladderPageQuery, LADDER_PAGE, installLadderView } from './subdivision_ladder.js?v=1';
-import { installPersonalGrooves } from './personal_grooves.js?v=10';
+import { installPersonalGrooves } from './personal_grooves.js?v=11';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.

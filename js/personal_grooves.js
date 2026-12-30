@@ -3,6 +3,7 @@ import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGrou
 
 import { parseGrooveLink, resolveGrooveLink, nextImportName } from './groove_import.js?v=2';
 import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
+import { protectMenuSelection } from './menu_selection_guard.js?v=1';
 
 const STORAGE_KEY = 'groovescribe.personalGrooves.v1';
 const makeId = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -56,6 +57,7 @@ export function installPersonalGrooves(writer, builtIns) {
   let loadedId = null, library = { items: [], groups: [] }, storageOK = true;
   const openGroups = new Set();
   const close = () => writer.myGrooveUtils.hideContextMenu(menu);
+  protectMenuSelection(menu, () => writer.myGrooveUtils.visible_context_menu === menu);
   const notify = message => { status.textContent = message; };
 
   function read() {
