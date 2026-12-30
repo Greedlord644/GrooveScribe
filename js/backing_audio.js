@@ -1,4 +1,4 @@
-import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase, validGridOrigin } from './backing_range.js?v=7';
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase, validGridOrigin } from './backing_range.js?v=8';
 import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
   constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST } from './constants.js';

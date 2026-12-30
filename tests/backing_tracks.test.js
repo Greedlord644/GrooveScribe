@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, remapTempoRange, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -534,5 +534,32 @@ describe('grid undo and virtual pickup cuts',()=>{
       expect(previewPositionAt(plan,0)).toBe(from);
       expect(previewPositionAt(plan,end-from)).toBe(from);
     }
+  });
+});
+
+describe('editing a backing track original tempo',()=>{
+  it('keeps the correct bar and quarter-note identities when correcting tiny tempo drift',()=>{
+    const r={start:396,end:412};
+    expect(remapTempoRange(r,103,103.15,0,0,420,421,1)).toEqual(r);
+    expect(remapTempoRange(r,103,103.15,0,0,420,421,4)).toEqual(r);
+    expect(remapTempoRange({start:0,end:420},103,103.15,0,0,420,421,4)).toEqual({start:0,end:421});
+  });
+  it('keeps approximately the same audio section for half or double tempo reinterpretations',()=>{
+    expect(remapTempoRange({start:32,end:48},145,72.5,0,0,400,200,4)).toEqual({start:16,end:24});
+    expect(remapTempoRange({start:16,end:24},72.5,145,0,0,200,400,4)).toEqual({start:32,end:48});
+    const free=remapTempoRange({start:1.25,end:3.75},120,150,-.2,-.2,100,125,0);
+    expect(boundarySeconds(free.start,-.2,150)).toBeCloseTo(boundarySeconds(1.25,-.2,120),6);
+  });
+  it('undoes a tempo change together with its grid adjustment',()=>{
+    const history=new GridAlignmentHistory();
+    history.record({firstBeat:-1,method:'manual',total:100,range:{start:0,end:100},presets:[],snap:'4',bpm:103});
+    expect(history.undo().bpm).toBe(103);
+  });
+  it('uses the updated original BPM after saving and reloading the same audio file',async()=>{
+    const decoded=audioFixture(10000),ctx=fakeContext(decoded);
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{},normalize:noNormalization});
+    expect(await audio.load({name:'Tempo fix',file,bpm:103.15,start:0,rangeVersion:2,loopRange:{start:4,end:8}})).toBe(true);
+    expect(audio.track.bpm).toBe(103.15);
+    expect(audio.buffer.duration).toBeCloseTo(240/103.15,3);
   });
 });

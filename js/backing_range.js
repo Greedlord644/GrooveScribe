@@ -19,8 +19,8 @@ export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 export class GridAlignmentHistory {
   constructor(){this.entries=[];}
   get available(){return this.entries.length>0;}
-  record({firstBeat,method,total,range,presets,snap}){
-    this.entries.push({firstBeat,method,total,range:{...range},
+  record({firstBeat,method,total,range,presets,snap,bpm}){
+    this.entries.push({firstBeat,method,total,range:{...range},...(Number.isFinite(bpm)?{bpm}:{}),
       presets:presets.map(p=>({...p,range:{...p.range}})),snap});
   }
   undo(){return this.entries.pop()||null;}
@@ -156,6 +156,17 @@ export function migrateRange(track) {
 export function previousBarPhase(selection, phase) {
   const absolute = selection.start + phase;
   return clamp((Math.floor((absolute+1e-7)/4)-1)*4-selection.start,0,Math.max(0,selection.end-selection.start-1));
+}
+// Small BPM corrections keep musical bar/beat identities. A materially
+// different pulse (e.g. correcting a half/double interpretation) instead
+// maps the previous audio times to the nearest legal new grid boundaries.
+export function remapTempoRange(range,oldBpm,newBpm,oldOrigin,newOrigin,oldTotal,newTotal,snap) {
+  if(range.start===0&&range.end===oldTotal)return {start:0,end:newTotal};
+  const step=snap??(isOffGrid(range)?0:range.start%4===0&&range.end%4===0?4:1);
+  const close=Math.abs(newBpm/oldBpm-1)<=.02;
+  const convert=b=>(boundarySeconds(b,oldOrigin,oldBpm)-newOrigin)/beatSeconds(newBpm);
+  const next=close&&step>0?range:{start:convert(range.start),end:convert(range.end)};
+  return step===0?normalizeFree(next,newTotal):normalizeSnapped(next,newTotal,step);
 }
 export function remapAfterCut(range, cut, newTotal) {
   if (!range) return null;

@@ -1,6 +1,7 @@
-import { automaticLoopBeats } from './backing_audio.js?v=12';
+import { detectAudioTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=1';
+import { automaticLoopBeats } from './backing_audio.js?v=13';
 import { clamp, beatSeconds, barSeconds, boundarySeconds, beatLabel, durationLabel, normalizeRange, downbeatOrigin, validGridOrigin, GridAlignmentHistory,
-  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewLeadAudio, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, planTimelineCut, remapAfterCut } from './backing_range.js?v=7';
+  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewLeadAudio, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, planTimelineCut, remapTempoRange, remapAfterCut } from './backing_range.js?v=8';
 import { savedGrooves } from './backing_links.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
@@ -24,7 +25,14 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   dialog.setAttribute('aria-labelledby', 'loop-title');
   dialog.innerHTML = `
     <div class="backing-heading"><h2 id="loop-title">Loop editor</h2><button type="button" class="backing-close" aria-label="Close">✕</button></div>
-    <div class="loop-track-title"><strong data-loop="name"></strong><span data-loop="track-info"></span></div>
+    <div class="loop-track-title"><strong data-loop="name"></strong>
+      <div class="loop-tempo">
+        <label>BPM <input data-loop="bpm" type="number" min="20" max="300" step="0.01" aria-label="Original BPM"></label>
+        <button type="button" data-loop="detect-bpm">Detect BPM</button>
+        <span data-loop="track-info"></span>
+      </div>
+    </div>
+    <p class="backing-tempo-status" data-loop="tempo-status" role="status"></p>
     <div class="loop-wave-toolbar">
       <span data-loop="cursor" class="loop-cursor">0:00.00</span>
       <label>Snap <select data-loop="snap"><option value="4">Bar</option><option value="1">Quarter note</option><option value="0">Off</option></select></label>
@@ -89,7 +97,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   const wave = el('wave'), canvas = el('canvas'), scroll = el('scroll'), selection = el('selection');
   let track, source, peaks, bpm, firstBeat, method, total, range, timeline, cursor = 0;
   let presets=[],cuts=[],activePreset=null,undoCut=null,saved=false,gridHistory=new GridAlignmentHistory();
-  let lastClick = null;
+  let lastClick = null, tempoDetector=null;
   let drag = null, preview = null, previewStarting=false, previewToken = 0, frame = 0, ticker = 0, saving = false;
   const clickNodes = new Set();
   const beatTime = beat => boundarySeconds(beat, firstBeat, bpm);
@@ -197,7 +205,8 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       el(key).disabled=!validGridOrigin(firstBeat+delta,source.duration,bpm);
     }
     el('alignment-summary').textContent = ' · ' + secs(firstBeat) + ' s' + (firstBeat<0?' (silent pickup)':method==='auto'?' (auto)':'');
-    el('track-info').textContent = bpm + ' BPM · ' + durationLabel(total);
+    el('bpm').value=String(bpm);
+    el('track-info').textContent = durationLabel(total);
     updateCursor(cursor);
   }
   function updateGrid() {
@@ -227,7 +236,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     stopPreview();
     const position=cursor;
     const nextOrigin=Math.abs(value)<1e-7?0:value;
-    if(Math.abs(nextOrigin-firstBeat)>1e-9)gridHistory.record({firstBeat,method,total,range,presets,snap:el('snap').value});
+    if(Math.abs(nextOrigin-firstBeat)>1e-9)gridHistory.record({firstBeat,method,total,range,presets,bpm,snap:el('snap').value});
     firstBeat=nextOrigin;
     method=nextMethod;setError('');
     updateGrid();presets=presets.map(p=>({...p,range:normalizeRange(p.range,total)}));
@@ -237,11 +246,13 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   }
   function undoGrid(){
     if(saving||!gridHistory.available)return;
+    stopTempoDetection(true);
     const playing=!!preview||previewStarting;
     stopPreview();
     const position=cursor;
     const old=gridHistory.undo();
     ({firstBeat,method,total,range,presets}=old);
+    if(Number.isFinite(old.bpm))bpm=old.bpm;
     el('snap').value=old.snap;
     updateGrid();
     updateCursor(position,true);
@@ -249,6 +260,53 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     el('alignment-help').textContent=alignmentHelp;
     focusEditor();
     if(playing)void startPreview();
+  }
+  function updateTempoButtons(){
+    el('detect-bpm').disabled=saving||!!tempoDetector;
+    el('save').disabled=saving||!!tempoDetector;
+  }
+  function stopTempoDetection(clear=false){
+    if(tempoDetector){tempoDetector.abort();tempoDetector=null;}
+    if(clear)el('tempo-status').textContent='';
+    updateTempoButtons();
+  }
+  function setBpm(value){
+    if(saving||!source)return false;
+    const next=Math.round(Number(value)*100)/100;
+    if(!Number.isFinite(next)||next<20||next>300){
+      setError('Enter BPM between 20 and 300.');el('bpm').value=String(bpm);return false;
+    }
+    if(next===bpm){el('bpm').value=String(bpm);return true;}
+    const playing=!!preview||previewStarting;
+    stopPreview();
+    const position=cursor,oldBpm=bpm,oldOrigin=firstBeat,oldTotal=total;
+    gridHistory.record({firstBeat,method,total,range,presets,bpm,snap:el('snap').value});
+    const nextOrigin=Math.max(firstBeat,-barSeconds(next));
+    const nextTotal=automaticLoopBeats(source.duration,next,nextOrigin);
+    range=remapTempoRange(range,oldBpm,next,oldOrigin,nextOrigin,oldTotal,nextTotal,snapStep());
+    presets=presets.map(p=>({...p,range:remapTempoRange(p.range,oldBpm,next,oldOrigin,nextOrigin,oldTotal,nextTotal)}));
+    bpm=next;firstBeat=nextOrigin;total=nextTotal;
+    updateGrid();
+    updateCursor(position,true);lastClick=null;setError('');
+    if(playing)void startPreview();
+    return true;
+  }
+  async function detectEditorBpm(){
+    if(saving||!source)return;
+    stopTempoDetection();
+    const task=new AbortController(),workingSource=source;
+    tempoDetector=task;updateTempoButtons();
+    el('tempo-status').textContent='Detecting BPM…';
+    try{
+      const result=await detectAudioTempo(workingSource,task.signal);
+      if(tempoDetector!==task||workingSource!==source||!dialog.open)return;
+      if(Number.isFinite(result.bpm))setBpm(result.bpm);
+      el('tempo-status').textContent=tempoDetectionMessage(result);
+    }catch(error){
+      if(tempoDetector===task)el('tempo-status').textContent='Could not detect BPM. Enter BPM manually.';
+    }finally{
+      if(tempoDetector===task){tempoDetector=null;updateTempoButtons();}
+    }
   }
   function shiftGrid(delta){
     setFirstBeat(firstBeat+delta,'manual',true);
@@ -406,6 +464,11 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   const firstField=el('first-beat');
   firstField.addEventListener('change',()=>setFirstBeat(firstField.valueAsNumber));
   firstField.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();firstField.blur();}});
+  const bpmField=el('bpm');
+  bpmField.addEventListener('input',()=>stopTempoDetection(true));
+  bpmField.addEventListener('change',()=>setBpm(bpmField.valueAsNumber));
+  bpmField.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();bpmField.blur();focusEditor();}});
+  el('detect-bpm').addEventListener('click',()=>void detectEditorBpm());
   el('zoom').addEventListener('change', () => {
     const center = axisFraction(cursor);
     updateWaveWidth();
@@ -452,7 +515,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   el('cut').addEventListener('click',()=>{
     if(saving||range.end-range.start>=total)return;
     if(!window.confirm('Delete '+describeRange(range)+' from this track? Saved loops will be adjusted; loops fully inside the cut will be removed. You can undo before saving.'+(isOffGrid({start:0,end:range.end-range.start})?' This cut is not a whole number of beats and will shift the following music off the grid.':'')))return;
-    stopPreview();
+    stopTempoDetection(true);stopPreview();
     try{
       const plan=planTimelineCut(firstBeat,bpm,range,source.duration);
       const nextSource=plan.audioCut?cutAudio(controller.context(),source,plan.audioCut):source;
@@ -461,7 +524,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       // A cut creates a new timeline. Undo cut also restores the prior grid
       // history; grid-only undo must not apply pre-cut coordinates to new audio.
       undoCut={source,presets,cuts,range:{...range},activePreset,name:el('preset-name').value,
-        cursor,firstBeat,method,gridHistory,snap:el('snap').value};
+        cursor,firstBeat,method,bpm,gridHistory,snap:el('snap').value};
       gridHistory=new GridAlignmentHistory();
       source=nextSource;
       if(plan.audioCut)cuts=[...cuts,plan.audioCut];
@@ -473,15 +536,15 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     }catch(e){setError(e.message);}
   });
   el('undo-cut').addEventListener('click',()=>{
-    if(!undoCut||saving)return;stopPreview();
-    ({source,presets,cuts,range,activePreset,cursor,firstBeat,method,gridHistory}=undoCut);
+    if(!undoCut||saving)return;stopTempoDetection(true);stopPreview();
+    ({source,presets,cuts,range,activePreset,cursor,firstBeat,method,bpm,gridHistory}=undoCut);
     el('snap').value=undoCut.snap;
     el('preset-name').value=undoCut.name;undoCut=null;
     total=automaticLoopBeats(source.duration,bpm,firstBeat);
     peaks=waveformPeaks(source);updateGrid();setError('');
   });
   el('save').addEventListener('click', async () => {
-    if(saving||!track)return;
+    if(saving||tempoDetector||!track)return;
     stopPreview();setError('');
     const beats=range.end-range.start,name=el('preset-name').value.trim(),grooveId=el('link-groove').value;
     if(beats>2048||beats*60/bpm>480){setError('Choose a loop of at most 8 minutes (and 512 bars).');return;}
@@ -495,15 +558,15 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       const p={id:selectedId,name,range:{...range}};
       nextPresets=existing?presets.map(x=>x.id===p.id?p:x):[...presets,p];
     }
-    saving=true;el('save').disabled=true;
+    saving=true;updateTempoButtons();
     try{
-      const next={...track,start:firstBeat,firstBeatMethod:method,rangeVersion:2,autoLoop:true,snapMode:snapStep(),
+      const next={...track,bpm,start:firstBeat,firstBeatMethod:method,rangeVersion:2,autoLoop:true,snapMode:snapStep(),
         loopRange:range.start===0&&range.end===total?null:{...range},bars:beats/4,beats,
         presets:nextPresets,activeLoopId:selectedId,cuts};
       await onSave(next,source,grooveId);
       saved=true;dialog.close();
     }catch(e){setError('Could not save loop: '+e.message);}
-    finally{saving=false;el('save').disabled=false;}
+    finally{saving=false;updateTempoButtons();}
   });
   const close = () => { if (!saving) dialog.close(); };
   el('cancel').addEventListener('click', close);
@@ -523,8 +586,8 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     if(e.key==='Enter'){e.preventDefault();focusEditor();}
   });
   dialog.addEventListener('keydown', e=>e.stopPropagation());
-  dialog.addEventListener('close', () => { stopPreview(false); track = source = peaks = null; drag = undoCut = lastClick = null; gridHistory=new GridAlignmentHistory(); onClose(saved); });
-  window.addEventListener('pagehide', () => stopPreview(false));
+  dialog.addEventListener('close', () => { stopTempoDetection(true);stopPreview(false); track = source = peaks = null; drag = undoCut = lastClick = null; gridHistory=new GridAlignmentHistory(); onClose(saved); });
+  window.addEventListener('pagehide', () => {stopTempoDetection();stopPreview(false);});
   scroll.addEventListener('scroll',drawWave,{passive:true});
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(drawWave).observe(scroll);
 
@@ -542,7 +605,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     dialog.querySelector('#loop-title').textContent=importing?'Edit imported track':'Loop editor';
     cursor = boundarySeconds(range.start, firstBeat, bpm);
     el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = isOffGrid(range)||track.snapMode===0?'0':total<4||track.snapMode===1||(range.start%4!==0 || (range.end%4!==0 && !(range.start===0&&range.end===total)))?'1':'4'; lastClick=null; wave.style.width = '100%';
-    el('alignment').open = false; el('click').checked = false;
+    el('alignment').open = false; el('click').checked = false;stopTempoDetection(true);
     el('alignment-help').textContent = alignmentHelp;
     setError(''); peaks = waveformPeaks(source);
     dialog.showModal(); updateGrid(); scroll.scrollLeft = 0; focusEditor();

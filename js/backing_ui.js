@@ -1,7 +1,8 @@
+import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=1';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=12';
-import { createLoopEditor } from './backing_loop_editor.js?v=9';
-import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=7';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=13';
+import { createLoopEditor } from './backing_loop_editor.js?v=10';
+import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=8';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
 
 import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';
@@ -143,7 +144,11 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       <h3>My Backing Tracks</h3>
       <label>Audio file <input id="backing-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" required></label>
       <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
-      <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
+      <div class="backing-tempo-row">
+        <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" placeholder="Auto-detect" required></label>
+        <button type="button" id="backing-detect-bpm" disabled>Detect BPM</button>
+      </div>
+      <p class="backing-tempo-status" id="backing-tempo-status" role="status"></p>
       <label>Group <select id="backing-import-group"><option value="">No group</option><option value="__new__">+ New group</option></select></label>
       <label id="backing-import-new-group-row" hidden>New group name <input id="backing-import-new-group" type="text" maxlength="100"></label>
       <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
@@ -189,7 +194,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   let loadedId = '';
   let prepareTimer = null;
   let recoveredTracks = false;
-  let importDraft=null, pendingImportGroup=null, importing=false, applying=false;
+  let importDraft=null, pendingImportGroup=null, importing=false, applying=false, importDetector=null;
   let mixerReady=false;
   function applyTrackVolume(){
     controller.setVolume('music',selectedMusicVolume(settings));
@@ -214,9 +219,19 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       }catch{report('Loop saved, but groove links could not be saved.',true);}
     }finally{applying=false;buttonState();}
   }
+  function updateImportButtons(){
+    const busy=importing||!!importDetector;
+    $('backing-save').disabled=busy;$('backing-edit-import').disabled=busy;
+    $('backing-detect-bpm').disabled=busy||!$('backing-file').files?.length;
+    $('backing-file').disabled=importing;$('backing-bpm').disabled=importing;
+  }
+  function stopImportDetection(){
+    if(importDetector){importDetector.abort();importDetector=null;}
+    updateImportButtons();
+  }
   function importBusy(on){
     importing=on;
-    $('backing-save').disabled=on;$('backing-edit-import').disabled=on;
+    updateImportButtons();
     $('backing-delete').disabled=on;
     buttonState();
   }
@@ -228,7 +243,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
         groupError=!saveGroups(next);
       }catch{groupError=true;}
     }
-    importDraft=null;pendingImportGroup=null;form.reset();form.hidden=true;renderImportGroups();importBusy(false);
+    importDraft=null;pendingImportGroup=null;stopImportDetection();form.reset();form.hidden=true;$('backing-tempo-status').textContent='';renderImportGroups();importBusy(false);
     applySelectedTrackTempo(controller.track,setPracticeTempo);
     report(groupError?'Track saved, but could not add it to the group. Use Groups to add it.':'Saved in My Backing Tracks.',groupError);
   }
@@ -239,8 +254,10 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     else report('No backing tracks. Import an audio file to get started.');
   }
   const editor=createLoopEditor({controller,onSave:async(next,source,grooveId)=>{
+    const changedTempo=next.bpm!==controller.track?.bpm;
     await commitTrack(next,source,grooveId);
     if(importDraft)finishImport();
+    else if(changedTempo){applySelectedTrackTempo(next,setPracticeTempo);controller.prepare(getTempo());}
   },onClose:saved=>{if(importDraft&&!saved)cancelImport();}});
   function updateLoopInfo() {
     const row=$('backing-loop-row'),edit=$('backing-edit-loop'),presetRow=$('backing-preset-row'),picker=$('backing-presets');
@@ -484,12 +501,42 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     form.hidden = !form.hidden;
     if(!form.hidden)renderImportGroups();
   });
+  const importBpm=$('backing-bpm'),tempoStatus=$('backing-tempo-status');
+  async function detectImportBpm(){
+    if(importing)return;
+    const file=fileInput.files[0];
+    stopImportDetection();
+    if(!file)return;
+    if(file.size>100*1024*1024){tempoStatus.textContent='Choose a file under 100 MB.';return;}
+    const task=new AbortController();importDetector=task;updateImportButtons();
+    tempoStatus.textContent='Detecting BPM…';
+    try{
+      const result=await detectFileTempo(file,task.signal);
+      if(importDetector!==task||fileInput.files[0]!==file)return;
+      if(Number.isFinite(result.bpm))importBpm.value=String(result.bpm);
+      tempoStatus.textContent=tempoDetectionMessage(result);
+    }catch(error){
+      if(importDetector===task)tempoStatus.textContent='Could not detect BPM. Enter BPM manually.';
+    }finally{
+      if(importDetector===task){importDetector=null;updateImportButtons();}
+    }
+  }
   fileInput.addEventListener('change', () => {
-    if (fileInput.files[0]) nameInput.value = fileInput.files[0].name.replace(/\.[^.]+$/, '').slice(0, 80);
+    stopImportDetection();
+    importBpm.value='';tempoStatus.textContent='';importError('');
+    if(fileInput.files[0]){
+      nameInput.value=fileInput.files[0].name.replace(/\.[^.]+$/, '').slice(0,80);
+      void detectImportBpm();
+    }
   });
+  importBpm.addEventListener('input',()=>{
+    stopImportDetection();tempoStatus.textContent='';
+  });
+  $('backing-detect-bpm').addEventListener('click',()=>void detectImportBpm());
+  window.addEventListener('pagehide',stopImportDetection);
   form.addEventListener('submit',async e=>{
     e.preventDefault();
-    if(importing)return;
+    if(importing||importDetector)return;
     const file=fileInput.files[0],bpm=Number($('backing-bpm').value);
     if(!file||!nameInput.value.trim()||!(bpm>=20&&bpm<=300))return;
     importError('');
