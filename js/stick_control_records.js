@@ -1,7 +1,7 @@
-import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE } from './stick_control_data.js?v=4';
+import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE } from './stick_control_data.js?v=5';
 
-export function sanitizeRecords(saved) {
-  return Array.from({length: EXERCISES.length}, (_, i) => {
+export function sanitizeRecords(saved, exerciseCount = EXERCISES.length) {
+  return Array.from({length: exerciseCount}, (_, i) => {
     const bpm = Number(saved?.[i]);
     return Number.isInteger(bpm) && bpm >= 30 && bpm <= 300 ? bpm : null;
   });
@@ -11,8 +11,8 @@ export function sanitizeRecords(saved) {
 // queues them. Twenty whole repetitions at one tempo earn a record.
 // A pause/skip/reset abandons unfinished attempts, including the final beat.
 export class ExerciseRecords {
-  constructor(saved, onRecord = () => {}) {
-    this.highest = sanitizeRecords(saved);
+  constructor(saved, onRecord = () => {}, exerciseCount = EXERCISES.length) {
+    this.highest = sanitizeRecords(saved, exerciseCount);
     this.onRecord = onRecord;
     this.resetAttempt();
   }

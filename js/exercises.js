@@ -15,8 +15,7 @@ export function installExercises(writer) {
     menu.style.left=Math.max(4,Math.min(rect.right-190,window.innerWidth-194))+'px';
     utils.showContextMenu(menu);
   });
-  const stick=document.getElementById('stickControlAnchor');
-  stick.addEventListener('click',()=>{
+  for (const id of ['stickControlAnchor','akcentyAnchor']) document.getElementById(id)?.addEventListener('click',()=>{
     try{sessionStorage.setItem('groovescribe.returnQuery.v1',window.location.search);}catch{}
     close();
   });

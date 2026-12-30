@@ -12,6 +12,13 @@ export function readGrooveLibrary(raw) {
     typeof group.name === 'string' && Array.isArray(group.members)).map(group => ({
     ...group, members: [...new Set(group.members.filter(id => ids.has(id)))],
   }));
+  // Older libraries have no parentId. Keep those groups at the top level and
+  // recover missing/invalid parent references without losing any membership.
+  const byId = new Map(groups.map(group => [group.id, group]));
+  for (const group of groups) {
+    const parent = byId.get(group.parentId);
+    if (!parent || parent === group || parent.parentId) delete group.parentId;
+  }
   return { items, groups };
 }
 export function updateGroove(item, snapshot, updatedAt) {
@@ -43,4 +50,39 @@ export function moveInGroup(groups, groupId, itemId, offset) {
 export function deleteGroove(library, id) {
   return {items: library.items.filter(item => item.id !== id),
     groups: library.groups.map(group => ({...group, members: group.members.filter(member => member !== id)}))};
+}
+
+// Groups are a two-level hierarchy. Membership is still by stable groove ID.
+export const parentOf = group => group.parentId || null;
+export function childGroups(groups, parentId = null) {
+  return groups.filter(group => parentOf(group) === parentId);
+}
+export function orderedGroups(groups) {
+  return childGroups(groups).flatMap(group => [group, ...childGroups(groups, group.id)]);
+}
+export function groupPath(groups, group) {
+  const parent = groups.find(entry => entry.id === group.parentId);
+  return parent ? parent.name + ' / ' + group.name : group.name;
+}
+export function groupNameTaken(groups, name, parentId = null, except = null) {
+  return childGroups(groups, parentId).some(group => group.id !== except &&
+    group.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+}
+export function moveGroup(groups, id, offset) {
+  const group = groups.find(entry => entry.id === id);
+  if (!group || ![-1, 1].includes(offset)) return groups;
+  const siblings = childGroups(groups, parentOf(group));
+  const other = siblings[siblings.indexOf(group) + offset];
+  if (!other) return groups;
+  const result = [...groups];
+  const a = groups.indexOf(group), b = groups.indexOf(other);
+  [result[a], result[b]] = [result[b], result[a]];
+  return result;
+}
+export function deleteGroup(groups, id) {
+  return groups.filter(group => group.id !== id && group.parentId !== id);
+}
+export function moveToSubgroup(groups, parentId, subgroupId, itemId) {
+  if (!groups.some(group => group.id === subgroupId && group.parentId === parentId)) return groups;
+  return removeFromGroup(addToGroup(groups, subgroupId, itemId), parentId, itemId);
 }

@@ -1,5 +1,5 @@
 // Custom personal groove library for Groove Scribe. GPL v2.
-import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove } from './personal_groove_data.js?v=2';
+import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove, parentOf, childGroups, orderedGroups, groupPath, groupNameTaken, moveGroup, deleteGroup, moveToSubgroup } from './personal_groove_data.js?v=3';
 
 import { parseGrooveLink, resolveGrooveLink, nextImportName } from './groove_import.js?v=2';
 import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
@@ -140,44 +140,60 @@ export function installPersonalGrooves(writer, builtIns) {
     });
     parent.append(edit); field.focus(); field.select();
   }
-  function groupNameTaken(name, except) {
-    return library.groups.some(group => group.id !== except && sameName(group.name, name));
+  function openGroupPath(id) {
+    openGroups.add(id);
+    const parent = library.groups.find(group => group.id === id)?.parentId;
+    if (parent) openGroups.add(parent);
   }
-  function createGroup(name, itemId) {
-    if (groupNameTaken(name)) { notify('A group with that name already exists.'); return; }
-    const group = {id: makeId(), name, members: itemId ? [itemId] : []};
+  function createGroup(name, itemId, parentId = null, moveFrom = null) {
+    if (parentId && !library.groups.some(group => group.id === parentId && !group.parentId)) {
+      notify('Parent group no longer exists.'); return;
+    }
+    if (groupNameTaken(library.groups, name, parentId)) { notify('A group with that name already exists here.'); return; }
+    const group = {id: makeId(), name, members: itemId ? [itemId] : [], ...(parentId ? {parentId} : {})};
+    let groups = [...library.groups, group];
+    if (moveFrom) groups = moveToSubgroup(groups, moveFrom, group.id, itemId);
+    if (parentId) openGroups.add(parentId);
     openGroups.add(group.id);
-    changeGroups([...library.groups, group], 'Group created.');
+    changeGroups(groups, parentId ? 'Subgroup created.' : 'Group created.');
   }
-  function showGroupPicker(parent, item) {
+  function showGroupPicker(parent, item, moveFrom = null) {
     menu.querySelectorAll('.pg-editor').forEach(el => el.remove());
     const edit = element('form', 'pg-editor pg-group-picker');
     const select = element('select');
-    select.setAttribute('aria-label', 'Choose group for ' + item.name);
-    const available = library.groups.filter(group => !group.members.includes(item.id));
+    select.setAttribute('aria-label', moveFrom ? 'Choose subgroup for ' + item.name : 'Choose group for ' + item.name);
+    const available = orderedGroups(library.groups).filter(group => moveFrom
+      ? group.parentId === moveFrom : !group.members.includes(item.id));
     if (available.length) {
-      const placeholder = element('option', '', 'Choose existing group…');
+      const placeholder = element('option', '', moveFrom ? 'Choose a subgroup…' : 'Choose existing group…');
       placeholder.value = ''; placeholder.disabled = true; placeholder.selected = true;
       select.append(placeholder);
     }
     for (const group of available) {
-      const option = element('option', '', group.name); option.value = group.id; select.append(option);
+      select.append(new Option(groupPath(library.groups, group), group.id));
     }
-    const newOption = element('option', '', '+ Create new group'); newOption.value = '__new__'; select.append(newOption);
-    if (!available.length) select.value = '__new__';
-    const name = element('input'); name.placeholder = 'New group name'; name.maxLength = 100;
-    name.setAttribute('aria-label', 'New group name');
-    const submit = element('button', 'pg-primary', 'Add'); submit.type = 'submit';
-    const toggleName = () => { name.hidden = select.value !== '__new__'; name.required = !name.hidden; };
+    if (!moveFrom) select.append(new Option('+ Create new group', '__new__'));
+    for (const group of childGroups(library.groups).filter(group => !moveFrom || group.id === moveFrom)) {
+      select.append(new Option('+ New subgroup in ' + group.name, '__sub__:' + group.id));
+    }
+    if (!available.length) select.value = moveFrom ? '__sub__:' + moveFrom : '__new__';
+    const name = element('input'); name.placeholder = 'New group / subgroup name'; name.maxLength = 100;
+    name.setAttribute('aria-label', 'New group or subgroup name');
+    const submit = element('button', 'pg-primary', moveFrom ? 'Move' : 'Add'); submit.type = 'submit';
+    const creating = () => select.value === '__new__' || select.value.startsWith('__sub__:');
+    const toggleName = () => { name.hidden = !creating(); name.required = !name.hidden; };
     select.addEventListener('change', toggleName); toggleName();
     edit.append(select, name, submit, button('Cancel', 'pg-secondary', () => edit.remove()));
     edit.addEventListener('submit', event => {
       event.preventDefault();
-      if (select.value === '__new__') {
-        if (name.value.trim()) createGroup(name.value.trim(), item.id);
+      if (creating()) {
+        const parentId = select.value === '__new__' ? null : select.value.slice(8);
+        if (name.value.trim()) createGroup(name.value.trim(), item.id, parentId, moveFrom);
       } else if (select.value) {
-        openGroups.add(select.value);
-        changeGroups(addToGroup(library.groups, select.value, item.id), 'Groove added to group.');
+        openGroupPath(select.value);
+        const groups = moveFrom ? moveToSubgroup(library.groups, moveFrom, select.value, item.id)
+          : addToGroup(library.groups, select.value, item.id);
+        changeGroups(groups, moveFrom ? 'Groove moved to subgroup.' : 'Groove added to group.');
       }
     });
     parent.append(edit); (name.hidden ? select : name).focus();
@@ -235,6 +251,8 @@ export function installPersonalGrooves(writer, builtIns) {
       }
     }, 'Undo update to ' + item.name));
     if (group) {
+      if (!group.parentId) tools.append(button('Move to Subgroup', 'pg-secondary',
+        () => showGroupPicker(row, item, group.id), 'Move ' + item.name + ' to subgroup'));
       const pos = group.members.indexOf(item.id);
       const up = button('↑', 'pg-secondary pg-order', () => changeGroups(moveInGroup(library.groups, group.id, item.id, -1), 'Group order saved.'), 'Move ' + item.name + ' up');
       const down = button('↓', 'pg-secondary pg-order', () => changeGroups(moveInGroup(library.groups, group.id, item.id, 1), 'Group order saved.'), 'Move ' + item.name + ' down');
@@ -245,31 +263,47 @@ export function installPersonalGrooves(writer, builtIns) {
     return row;
   }
   function renderGroup(group) {
-    const section = element('section', 'pg-group');
+    const isSubgroup = Boolean(group.parentId);
+    const children = childGroups(library.groups, group.id);
+    const siblings = childGroups(library.groups, parentOf(group));
+    const section = element('section', 'pg-group' + (isSubgroup ? ' pg-subgroup' : ''));
     const header = element('div', 'pg-group-header');
     const open = openGroups.has(group.id);
-    const toggle = button((open ? '▾ ' : '▸ ') + group.name + ' (' + group.members.length + ')', 'pg-group-toggle', () => {
+    const count = new Set([...group.members, ...children.flatMap(child => child.members)]).size;
+    const toggle = button((open ? '▾ ' : '▸ ') + group.name + ' (' + count + ')', 'pg-group-toggle', () => {
       if (openGroups.has(group.id)) openGroups.delete(group.id); else openGroups.add(group.id);
       render();
-    }, (open ? 'Close ' : 'Open ') + group.name);
+    }, (open ? 'Close ' : 'Open ') + groupPath(library.groups, group));
     toggle.setAttribute('aria-expanded', String(open));
-    header.append(toggle, button('Rename', 'pg-secondary', () => showEditor(section, 'Group name', group.name, name => {
-      if (groupNameTaken(name, group.id)) { notify('That group name is already in use.'); return; }
+    header.append(toggle, button('Rename', 'pg-secondary', () => showEditor(section, isSubgroup ? 'Subgroup name' : 'Group name', group.name, name => {
+      if (groupNameTaken(library.groups, name, parentOf(group), group.id)) { notify('That group name is already in use here.'); return; }
       changeGroups(library.groups.map(entry => entry.id === group.id ? {...entry, name} : entry), 'Group renamed.');
-    }), 'Rename group ' + group.name),
+    }), 'Rename group ' + groupPath(library.groups, group)),
     button('Delete', 'pg-delete', () => {
-      if (!window.confirm('Delete group "' + group.name + '"? Its grooves will be kept.')) return;
+      if (!window.confirm('Delete ' + (isSubgroup ? 'subgroup' : 'group') + ' "' + group.name + '"' +
+        (children.length ? ' and its subgroups' : '') + '? All grooves will be kept.')) return;
       openGroups.delete(group.id);
-      changeGroups(library.groups.filter(entry => entry.id !== group.id), 'Group deleted. Your grooves were kept.');
-    }, 'Delete group ' + group.name));
+      children.forEach(child => openGroups.delete(child.id));
+      changeGroups(deleteGroup(library.groups, group.id), 'Group deleted. Your grooves were kept.');
+    }, 'Delete group ' + groupPath(library.groups, group)));
     section.append(header);
     if (open) {
+      const groupTools = element('div', 'pg-group-tools');
+      if (!isSubgroup) groupTools.append(button('+ New Subgroup', 'pg-secondary', () =>
+        showEditor(groupTools, 'Subgroup name', '', name => createGroup(name, null, group.id), 'Create'), 'Create subgroup in ' + group.name));
+      const up = button('↑', 'pg-secondary pg-order', () => changeGroups(moveGroup(library.groups, group.id, -1), 'Group order saved.'), 'Move group ' + group.name + ' up');
+      const down = button('↓', 'pg-secondary pg-order', () => changeGroups(moveGroup(library.groups, group.id, 1), 'Group order saved.'), 'Move group ' + group.name + ' down');
+      up.disabled = siblings.indexOf(group) === 0;
+      down.disabled = siblings.indexOf(group) === siblings.length - 1;
+      groupTools.append(up, down);
+      section.append(groupTools);
       const members = element('div', 'pg-group-members');
+      for (const child of children) members.append(renderGroup(child));
       for (const id of group.members) {
         const item = library.items.find(entry => entry.id === id);
         if (item) members.append(renderRow(item, group));
       }
-      if (!group.members.length) members.append(element('p', 'pg-empty', 'No grooves in this group.'));
+      if (!group.members.length && !children.length) members.append(element('p', 'pg-empty', isSubgroup ? 'No grooves in this subgroup.' : 'No grooves or subgroups yet.'));
       section.append(members);
     }
     return section;
@@ -277,13 +311,13 @@ export function installPersonalGrooves(writer, builtIns) {
   function render() {
     const groupValue=importGroup.value;
     importGroup.replaceChildren(new Option('Ungrouped',''));
-    for (const group of library.groups) importGroup.append(new Option(group.name,group.id));
+    for (const group of orderedGroups(library.groups)) importGroup.append(new Option(groupPath(library.groups, group),group.id));
     if (library.groups.some(group=>group.id===groupValue)) importGroup.value=groupValue;
     list.replaceChildren();
     const groupHeader = element('div', 'pg-group-header');
     groupHeader.append(element('strong', '', 'Groups'), button('+ New Group', 'pg-secondary', () => showEditor(groupHeader, 'Group name', '', name => createGroup(name), 'Create')));
     list.append(groupHeader);
-    for (const group of library.groups) list.append(renderGroup(group));
+    for (const group of childGroups(library.groups)) list.append(renderGroup(group));
     const grouped = new Set(library.groups.flatMap(group => group.members));
     const ungrouped = library.items.filter(item => !grouped.has(item.id));
     if (library.groups.length) list.append(element('div', 'pg-section-label', 'Ungrouped grooves'));
@@ -329,7 +363,7 @@ export function installPersonalGrooves(writer, builtIns) {
       if (added && !save({...library,items:[...newItems,...library.items],groups},'Imported '+added+' groove'+(added===1?'.':'s.'))) {
         importStatus.textContent='Could not save your library. The links are still here.';return;
       }
-      if (added && groupId) openGroups.add(groupId);
+      if (added && groupId) openGroupPath(groupId);
       render();
       importURLs.value=failures.map(entry=>entry.line).join('\n');
       importStatus.replaceChildren(element('p','',added+' imported · '+duplicates+' already saved · '+failures.length+' failed'));
@@ -371,7 +405,7 @@ export function installPersonalGrooves(writer, builtIns) {
     notify(''); read();
     input.value = loadedId ? library.items.find(item => item.id === loadedId)?.name || '' : document.getElementById('tuneTitle')?.value || '';
     // A group containing the currently loaded groove must always be easy to find.
-    for (const group of library.groups) if (group.members.includes(loadedId)) openGroups.add(group.id);
+    for (const group of library.groups) if (group.members.includes(loadedId)) openGroupPath(group.id);
     render(); originalOpen(event);
     menu.style.left = 'auto'; menu.style.right = '8px'; menu.style.top = '50px';
   };

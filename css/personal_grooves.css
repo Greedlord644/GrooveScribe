@@ -87,3 +87,8 @@
 .pg-import-error { color: #8d3434; padding: 6px 0; border-top: 1px solid #d5dadc; overflow-wrap: anywhere; }
 .pg-import-error a { color: #245c79; }
 #shareCopyStatus { margin-left: 12px; font-size: 13px; color: inherit; }
+
+/* A nested subgroup is visually subordinate while retaining ordinary actions. */
+.pg-group-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 3px 0 6px; }
+.pg-subgroup { background: #f8fafb; border-left: 3px solid #90b2c5; margin-left: 7px; padding: 5px; }
+.pg-subgroup .pg-group-toggle { font-size: 13px; }

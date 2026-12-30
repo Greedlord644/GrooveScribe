@@ -174,3 +174,10 @@ body.sc-focus-mode { min-height: 100vh; background: #f7fbfd; }
 .sc-card-highest { margin-left: auto; }
 .sc-card-state:empty { display: none; }
 .sc-focus-mode .sc-highest { display: none !important; }
+
+/* Accents: the overview follows the supplied page's single-column order. */
+body[data-practice="akcenty"] .sc-library { grid-template-columns: minmax(0, 1fr); max-width: 900px; margin: auto; }
+body[data-practice="akcenty"] #sc-right { display: none; }
+.sc-accent-mark, .sc-ghost-mark { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sc-ghost-mark { stroke-width: 1.25; }
+.sc-note.is-playing .sc-accent-mark, .sc-note.is-playing .sc-ghost-mark { stroke: #096baf; }

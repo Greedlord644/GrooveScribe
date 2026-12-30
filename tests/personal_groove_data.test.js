@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove } from '../js/personal_groove_data.js';
+import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove, childGroups, orderedGroups, groupPath, groupNameTaken, moveGroup, deleteGroup, moveToSubgroup } from '../js/personal_groove_data.js';
 
 const item = {id:'a', name:'Rock', query:'?Tempo=80', legend:false, updatedAt:'2026-12-29T12:00:00Z'};
 
@@ -25,5 +25,45 @@ describe('personal groove library', () => {
     const deleted = deleteGroove({items:[item],groups},'a');
     expect(deleted.items).toEqual([]);
     expect(deleted.groups.map(g => g.members)).toEqual([['b'],[]]);
+  });
+});
+
+describe('nested personal groups', () => {
+  const b = {...item, id:'b', name:'Fill'};
+  const groups = [
+    {id:'g',name:'Songs',members:['a','b']},
+    {id:'h',name:'Other',members:['a']},
+    {id:'s',parentId:'g',name:'Verse',members:['b']},
+    {id:'t',parentId:'g',name:'Chorus',members:[]},
+    {id:'u',parentId:'h',name:'Verse',members:[]},
+  ];
+  it('keeps existing groups and item IDs and preserves subgroups on storage round trips', () => {
+    const data = readGrooveLibrary(JSON.stringify({items:[item,b],groups}));
+    expect(data.groups).toEqual(groups);
+    expect(childGroups(data.groups).map(g=>g.id)).toEqual(['g','h']);
+    expect(orderedGroups(data.groups).map(g=>g.id)).toEqual(['g','s','t','h','u']);
+    expect(groupPath(data.groups, data.groups[2])).toBe('Songs / Verse');
+    expect(groupNameTaken(data.groups,'verse','g')).toBe(true);
+    expect(groupNameTaken(data.groups,'verse','h','u')).toBe(false);
+  });
+  it('moves a groove to a subgroup without duplicating it or affecting its other memberships', () => {
+    const moved = moveToSubgroup(groups,'g','s','a');
+    expect(moved[0].members).toEqual(['b']);
+    expect(moved[1].members).toEqual(['a']);
+    expect(moved[2].members).toEqual(['b','a']);
+    expect(moveToSubgroup(moved,'g','s','a')).toEqual(moved);
+    expect(moveToSubgroup(moved,'g','u','a')).toBe(moved);
+  });
+  it('reorders subgroups, and deleting a parent only removes grouping, never grooves', () => {
+    expect(childGroups(moveGroup(groups,'t',-1),'g').map(g=>g.id)).toEqual(['t','s']);
+    expect(moveGroup(groups,'t',1)).toBe(groups);
+    expect(deleteGroup(groups,'s').map(g=>g.id)).toEqual(['g','h','t','u']);
+    const remaining = deleteGroup(groups,'g');
+    expect(remaining.map(g=>g.id)).toEqual(['h','u']);
+    expect(readGrooveLibrary(JSON.stringify({items:[item,b],groups:remaining})).items).toHaveLength(2);
+  });
+  it('recovers orphaned subgroups without dropping any saved grooves', () => {
+    const saved=readGrooveLibrary(JSON.stringify({items:[item],groups:[{id:'s',name:'Verse',parentId:'missing',members:['a']}]}));
+    expect(saved.groups).toEqual([{id:'s',name:'Verse',members:['a']}]);
   });
 });

@@ -1,9 +1,16 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
 import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=8';
-import { ExerciseRecords } from './stick_control_records.js?v=2';
-import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=4';
+import { ExerciseRecords } from './stick_control_records.js?v=3';
+import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
+import { ACCENT_EXERCISES, accentSample } from './akcenty_data.js?v=1';
+
+// Both practice pages use exactly the same transport, records and audio clock.
+const isAkcenty = document.body.dataset.practice === 'akcenty';
+const EXERCISES = isAkcenty ? ACCENT_EXERCISES : STICK_EXERCISES;
+const exerciseCount = EXERCISES.length;
+const scope = isAkcenty ? 'akcenty' : 'stick';
 const $ = (id) => document.getElementById(id);
 const play = $('sc-play');
 const stop = $('sc-stop');
@@ -21,12 +28,12 @@ const countIn = $('sc-count-in');
 const leftColumn = $('sc-left'), rightColumn = $('sc-right');
 const score = $('sc-current-score');
 const status = $('sc-status');
-const tempoKey = 'groovescribe.stickTempo.v1';
+const tempoKey = 'groovescribe.' + scope + 'Tempo.v1';
 const countInKey = 'groovescribe.countIn.v1';
-const clickKey = 'groovescribe.stickClick.v1';
-const frequencyKey = 'groovescribe.stickClickFrequency.v2';
-const soloKey = 'groovescribe.stickSolo.v1';
-const speedKey = 'groovescribe.stickSpeedSettings.v1';
+const clickKey = 'groovescribe.' + scope + 'Click.v1';
+const frequencyKey = 'groovescribe.' + scope + 'ClickFrequency.v2';
+const soloKey = 'groovescribe.' + scope + 'Solo.v1';
+const speedKey = 'groovescribe.' + scope + 'SpeedSettings.v1';
 const cards = [];
 let mode = 'all';
 let chosen = 0;
@@ -44,7 +51,7 @@ let frameId = null;
 let tempo = 80;
 const volumeButton = createVolumeButton('sc-volume');
 document.querySelector('.sc-tempo').before(volumeButton);
-const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, scope: 'stick',
+const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, scope,
   pausePractice: () => { if (running || starting) pause(); } });
 let backingBeat = 0;
 
@@ -59,19 +66,19 @@ let completeRoundEligible = true;
 
 function read(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function write(key, value) { try { localStorage.setItem(key, String(value)); } catch { /* session only */ } }
-const recordKey = 'groovescribe.stickHighestBpm.v1';
+const recordKey = 'groovescribe.' + scope + 'HighestBpm.v1';
 let savedRecords;
 try { savedRecords = JSON.parse(read(recordKey) || '[]'); } catch { savedRecords = []; }
 const records = new ExerciseRecords(savedRecords, (exercise, bpm, highest) => {
   write(recordKey, JSON.stringify(highest));
   renderRecordLabels();
-});
+}, exerciseCount);
 function recordLabel(index) { return 'Highest BPM: ' + (records.highest[index] ?? '—'); }
 function renderRecordLabels() {
   cards.forEach((card, i) => card.querySelector('.sc-card-highest').textContent = recordLabel(i));
   if (currentExercise >= 0) {
     $('sc-highest').textContent = recordLabel(currentExercise);
-    $('sc-next-highest').textContent = recordLabel(nextExercise(mode, currentExercise));
+    $('sc-next-highest').textContent = recordLabel(nextExercise(mode, currentExercise, exerciseCount));
   }
 }
 function setStatus(message, error = false) { status.textContent = message; status.dataset.error = String(error); }
@@ -169,12 +176,23 @@ function notation(pattern) {
   let notes = '';
   for (let n = 0; n < NOTES_PER_EXERCISE; n++) {
     const cx = x(n);
-    if (n % 4 === 0) beams += '<rect class="sc-beam" x="' + (cx + 5) + '" y="13" width="115" height="4"/>';
-    notes += '<g class="sc-note" data-note="' + n + '">' +
-      '<rect class="sc-note-bg" x="' + (cx - 16) + '" y="7" width="32" height="89" rx="4"/>' +
-      '<ellipse class="sc-head" cx="' + cx + '" cy="50" rx="6.8" ry="4.7" transform="rotate(-18 ' + cx + ' 50)"/>' +
-      '<path class="sc-stem" d="M' + (cx + 5.5) + ' 50V15"/>' +
-      '<text class="sc-letter" x="' + cx + '" y="88">' + pattern[n] + '</text></g>';
+    if (isAkcenty) {
+      if (n % 4 === 0) beams += '<rect class="sc-beam" x="' + (cx - 6) + '" y="79" width="115" height="4"/>';
+      const accent = pattern[n] === 'A';
+      notes += '<g class="sc-note '+ (accent ? 'sc-accent' : 'sc-ghost') + '" data-note="' + n + '">' +
+        '<rect class="sc-note-bg" x="' + (cx - 16) + '" y="7" width="32" height="89" rx="4"/>' +
+        '<ellipse class="sc-head" cx="' + cx + '" cy="50" rx="' + (accent ? 6.8 : 5.2) + '" ry="' + (accent ? 4.7 : 3.8) + '" transform="rotate(-18 ' + cx + ' 50)"/>' +
+        '<path class="sc-stem" d="M' + (cx - 5.5) + ' 50V81"/>' +
+        (accent ? '<path class="sc-accent-mark" d="M' + (cx-8) + ' 19 L' + (cx+8) + ' 24 L' + (cx-8) + ' 29"/>' :
+          '<path class="sc-ghost-mark" d="M' + (cx-8) + ' 43 q-5 7 0 14 M' + (cx+8) + ' 43 q5 7 0 14"/>') + '</g>';
+    } else {
+      if (n % 4 === 0) beams += '<rect class="sc-beam" x="' + (cx + 5) + '" y="13" width="115" height="4"/>';
+      notes += '<g class="sc-note" data-note="' + n + '">' +
+        '<rect class="sc-note-bg" x="' + (cx - 16) + '" y="7" width="32" height="89" rx="4"/>' +
+        '<ellipse class="sc-head" cx="' + cx + '" cy="50" rx="6.8" ry="4.7" transform="rotate(-18 ' + cx + ' 50)"/>' +
+        '<path class="sc-stem" d="M' + (cx + 5.5) + ' 50V15"/>' +
+        '<text class="sc-letter" x="' + cx + '" y="88">' + pattern[n] + '</text></g>';
+    }
   }
   return '<svg class="sc-notation" aria-hidden="true" focusable="false" viewBox="0 0 642 100" xmlns="http://www.w3.org/2000/svg">' +
     staff + '<path class="sc-bar" d="M7 34V66 M12 34V66 M319 34V66 M630 34V66 M635 34V66"/>' +
@@ -186,7 +204,7 @@ for (const [index, pattern] of EXERCISES.entries()) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'sc-exercise-card';
-  card.setAttribute('aria-label', 'Select exercise ' + (index + 1) + ': ' + pattern.split('').join(' '));
+  card.setAttribute('aria-label', 'Select exercise ' + (index + 1) + (isAkcenty ? '' : ': ' + pattern.split('').join(' ')));
   card.innerHTML = '<div class="sc-card-heading"><span>Exercise ' + (index + 1) +
     '</span><span class="sc-card-highest"></span><span class="sc-card-state"></span></div>' + notation(pattern);
   card.addEventListener('click', () => {
@@ -214,7 +232,7 @@ function showCursor(cursor, highlight) {
     $('sc-exercise').textContent = 'Exercise ' + (exercise + 1);
     $('sc-highest').textContent = recordLabel(exercise);
   }
-  const upcoming = nextExercise(mode, exercise);
+  const upcoming = nextExercise(mode, exercise, exerciseCount);
   const nextScore = $('sc-next-score');
   if (nextScore.dataset.exercise !== String(upcoming)) {
     nextScore.dataset.exercise = String(upcoming);
@@ -247,12 +265,12 @@ function clock() {
   const ctx = globalThis.MIDI?.Player?.ctx;
   return ctx ? ctx.currentTime : performance.now() / 1000;
 }
-function playSample(note, at) {
+function playSample(note, at, velocity = constant_OUR_MIDI_VELOCITY_NORMAL) {
   const midi = globalThis.MIDI;
   const ctx = midi.Player?.ctx;
   // MIDI.js takes an absolute Web Audio time in the WebAudio driver and a
   // relative delay in its HTML-audio fallback.
-  const source = midi.noteOn(9, note, constant_OUR_MIDI_VELOCITY_NORMAL,
+  const source = midi.noteOn(9, note, velocity,
     ctx ? Math.max(at, ctx.currentTime + 0.001) : Math.max(0, at - clock()));
   if (source && typeof source.stop === 'function') {
     sourceHandles.add(source);
@@ -269,7 +287,7 @@ function schedule() {
   if (nextAt < now - 0.04) nextAt = now + 0.045;
   while (nextAt <= now + 0.10) {
     const cursor = nextCursor;
-    const wrap = isRoundBoundary(lastScheduledCursor, cursor, mode);
+    const wrap = isRoundBoundary(lastScheduledCursor, cursor, mode, exerciseCount);
     let autoTempo = null;
     if (wrap && (mode === 'loop' || completeRoundEligible) && speedUp.checked) {
       autoTempo = speedUpTempo(scheduledTempo, speedAmount.value);
@@ -283,14 +301,19 @@ function schedule() {
       try { backing.controller.sync(globalThis.MIDI.Player?.ctx, nextAt, backingBeat, scheduledTempo); }
       catch (error) { backing.controller.report('Backing track error: ' + error.message, true); }
       backingBeat += .5;
-      if (!solo.checked) playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
+      if (!solo.checked) {
+        if (isAkcenty) {
+          const {note, velocity} = accentSample(EXERCISES[cursor.exercise][cursor.note]);
+          playSample(note, nextAt, velocity);
+        } else playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
+      }
       if (shouldClick(frequency, cursor.note)) {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
     scheduled.push({ cursor, at: nextAt, bpm: scheduledTempo, endAt: nextAt + eighthNoteSeconds(scheduledTempo), wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
     lastScheduledCursor = cursor;
-    nextCursor = advanceCursor(cursor, mode);
+    nextCursor = advanceCursor(cursor, mode, exerciseCount);
     nextAt += cursor.countIn > 0 ? 60 / scheduledTempo : eighthNoteSeconds(scheduledTempo);
   }
 }

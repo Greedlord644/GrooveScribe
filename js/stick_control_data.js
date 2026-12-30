@@ -35,11 +35,11 @@ export function startCursor(mode, chosen, countIn) {
   return { exercise: chosen, repetition: 1, note: 0, countIn: countIn ? 4 : 0 };
 }
 
-export function advanceCursor(cursor, mode) {
+export function advanceCursor(cursor, mode, exerciseCount = EXERCISES.length) {
   if (cursor.countIn > 0) return { ...cursor, countIn: cursor.countIn - 1 };
   if (cursor.note < NOTES_PER_EXERCISE - 1) return { ...cursor, note: cursor.note + 1 };
   if (cursor.repetition === REPETITIONS) {
-    return { exercise: mode === 'all' ? (cursor.exercise + 1) % EXERCISES.length : cursor.exercise, repetition: 1, note: 0, countIn: 0 };
+    return { exercise: mode === 'all' ? (cursor.exercise + 1) % exerciseCount : cursor.exercise, repetition: 1, note: 0, countIn: 0 };
   }
   return { ...cursor, repetition: cursor.repetition + 1, note: 0 };
 }
@@ -52,19 +52,19 @@ export function eighthNoteSeconds(bpm) {
 export function resumeCursor(cursor, countIn) {
   return {...cursor, repetition: 1, note: 0, countIn: countIn ? 4 : 0};
 }
-export function nextExercise(mode, exercise) {
-  return mode === 'all' ? (exercise + 1) % EXERCISES.length : exercise;
+export function nextExercise(mode, exercise, exerciseCount = EXERCISES.length) {
+  return mode === 'all' ? (exercise + 1) % exerciseCount : exercise;
 }
 export function shouldClick(frequency, note) {
   return frequency === 8 || (frequency === 4 && note % 2 === 0);
 }
 // Standard increases after a complete 24-exercise round; Loop Selected
 // increases after each block of 20 repetitions of the same exercise.
-export function isRoundBoundary(previous, next, mode) {
+export function isRoundBoundary(previous, next, mode, exerciseCount = EXERCISES.length) {
   return previous?.countIn === 0 && previous.repetition === REPETITIONS && previous.note === NOTES_PER_EXERCISE - 1 &&
     next.repetition === 1 && next.note === 0 && next.countIn === 0 &&
     (mode === 'loop' ? previous.exercise === next.exercise :
-      mode === 'all' && previous.exercise === EXERCISES.length - 1 && next.exercise === 0);
+      mode === 'all' && previous.exercise === exerciseCount - 1 && next.exercise === 0);
 }
 export function speedUpTempo(tempo, amount) {
   return Math.min(300, tempo + Math.max(1, Math.min(100, Math.round(Number(amount) || 5))));
