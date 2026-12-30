@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove, childGroups, orderedGroups, groupPath, groupNameTaken, moveGroup, deleteGroup, moveToSubgroup } from '../js/personal_groove_data.js';
+import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove, childGroups, orderedGroups, groupPath, groupNameTaken, moveGroup, deleteGroup, moveToSubgroup, saveNewGroove } from '../js/personal_groove_data.js';
 
 const item = {id:'a', name:'Rock', query:'?Tempo=80', legend:false, updatedAt:'2026-12-29T12:00:00Z'};
 
@@ -45,6 +45,23 @@ describe('nested personal groups', () => {
     expect(groupPath(data.groups, data.groups[2])).toBe('Songs / Verse');
     expect(groupNameTaken(data.groups,'verse','g')).toBe(true);
     expect(groupNameTaken(data.groups,'verse','h','u')).toBe(false);
+  });
+  it('saves a new groove directly to an existing subgroup in one library update', () => {
+    const newItem = {...item, id:'c', name:'New fill'};
+    const library = {items:[item,b],groups};
+    const saved = saveNewGroove(library, newItem, 's');
+    expect(saved.items).toEqual([newItem,item,b]);
+    expect(saved.groups.map(g=>g.members)).toEqual([['a','b'],['a'],['b','c'],[],[]]);
+    expect(library.groups[2].members).toEqual(['b']);
+    const restored = readGrooveLibrary(JSON.stringify(saved));
+    expect(restored.groups[2].members).toEqual(['b','c']);
+  });
+  it('also permits saving to a top-level group or without any group', () => {
+    const newItem = {...item, id:'c', name:'New fill'};
+    const library = {items:[item,b],groups};
+    expect(saveNewGroove(library,newItem,'g').groups[0].members).toEqual(['a','b','c']);
+    expect(saveNewGroove(library,newItem).groups).toEqual(groups);
+    expect(saveNewGroove(library,newItem).items[0]).toEqual(newItem);
   });
   it('moves a groove to a subgroup without duplicating it or affecting its other memberships', () => {
     const moved = moveToSubgroup(groups,'g','s','a');

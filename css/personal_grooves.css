@@ -21,7 +21,8 @@
 .pg-form { display: grid; gap: 7px; padding: 0 0 12px; border-bottom: 1px solid #d5dadc; }
 .pg-form label { font-weight: 700; }
 .pg-input-row { display: flex; gap: 6px; }
-.pg-input-row input { min-width: 0; flex: 1; padding: 8px; border: 1px solid #b8c2c7; border-radius: 4px; font: inherit; }
+.pg-input-row input, .pg-save-row select { min-width: 0; flex: 1; padding: 8px; border: 1px solid #b8c2c7; border-radius: 4px; font: inherit; }
+.pg-save-row select { background: white; }
 .pg-primary { background: #2484c0; color: white; font-weight: 700 !important; white-space: nowrap; }
 .pg-update { background: #e2eff7; color: #155783; text-align: left; }
 .pg-status { margin: 8px 0; font-size: 13px; color: #315a70; }

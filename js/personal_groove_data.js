@@ -33,6 +33,11 @@ export function addToGroup(groups, groupId, itemId) {
   return groups.map(group => group.id === groupId && !group.members.includes(itemId)
     ? {...group, members: [...group.members, itemId]} : group);
 }
+// Commit the groove and its optional group membership together.
+export function saveNewGroove(library, item, groupId = '') {
+  return {...library, items: [item, ...library.items],
+    groups: groupId ? addToGroup(library.groups, groupId, item.id) : library.groups};
+}
 export function removeFromGroup(groups, groupId, itemId) {
   return groups.map(group => group.id === groupId
     ? {...group, members: group.members.filter(id => id !== itemId)} : group);

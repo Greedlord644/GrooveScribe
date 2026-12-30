@@ -1,5 +1,5 @@
 // Custom personal groove library for Groove Scribe. GPL v2.
-import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove, parentOf, childGroups, orderedGroups, groupPath, groupNameTaken, moveGroup, deleteGroup, moveToSubgroup } from './personal_groove_data.js?v=3';
+import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove, parentOf, childGroups, orderedGroups, groupPath, groupNameTaken, moveGroup, deleteGroup, moveToSubgroup, saveNewGroove } from './personal_groove_data.js?v=4';
 
 import { parseGrooveLink, resolveGrooveLink, nextImportName } from './groove_import.js?v=2';
 import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
@@ -30,7 +30,9 @@ export function installPersonalGrooves(writer, builtIns) {
   menu.innerHTML =
     '<div class="pg-header"><strong>My Grooves</strong><button type="button" class="pg-close" aria-label="Close Grooves">×</button></div>' +
     '<form class="pg-form"><label for="pg-name">Save current groove</label>' +
-    '<div class="pg-input-row"><input id="pg-name" maxlength="100" placeholder="Groove name" required autocomplete="off">' +
+    '<div class="pg-input-row"><input id="pg-name" maxlength="100" placeholder="Groove name" required autocomplete="off"></div>' +
+    '<label for="pg-save-group">Save to group</label>' +
+    '<div class="pg-input-row pg-save-row"><select id="pg-save-group"><option value="">Ungrouped</option></select>' +
     '<button type="submit" class="pg-primary">Save new</button></div></form>' +
     '<details class="pg-import"><summary>Import from link</summary>' +
     '<form class="pg-import-form"><label for="pg-import-urls">GrooveScribe links (one per line)</label>' +
@@ -44,7 +46,8 @@ export function installPersonalGrooves(writer, builtIns) {
     '<p class="pg-footnote">Saved on this browser and device.</p>';
 
   menu.querySelector('.pg-original').innerHTML = builtIns.getGroovesAsHTML();
-  const form = menu.querySelector('.pg-form'), input = menu.querySelector('#pg-name');
+  const form = menu.querySelector('.pg-form'), input = menu.querySelector('#pg-name'),
+    saveGroup = menu.querySelector('#pg-save-group');
   const list = menu.querySelector('.pg-list'), status = menu.querySelector('.pg-status');
   const importForm=menu.querySelector('.pg-import-form'), importURLs=menu.querySelector('#pg-import-urls'),
     importGroup=menu.querySelector('#pg-import-group'), importStatus=menu.querySelector('.pg-import-status'),
@@ -309,10 +312,13 @@ export function installPersonalGrooves(writer, builtIns) {
     return section;
   }
   function render() {
-    const groupValue=importGroup.value;
-    importGroup.replaceChildren(new Option('Ungrouped',''));
-    for (const group of orderedGroups(library.groups)) importGroup.append(new Option(groupPath(library.groups, group),group.id));
-    if (library.groups.some(group=>group.id===groupValue)) importGroup.value=groupValue;
+    // Save and import use the same hierarchy; retain each selection independently.
+    for (const select of [saveGroup, importGroup]) {
+      const groupValue = select.value;
+      select.replaceChildren(new Option('Ungrouped', ''));
+      for (const group of orderedGroups(library.groups)) select.append(new Option(groupPath(library.groups, group), group.id));
+      if (library.groups.some(group => group.id === groupValue)) select.value = groupValue;
+    }
     list.replaceChildren();
     const groupHeader = element('div', 'pg-group-header');
     groupHeader.append(element('strong', '', 'Groups'), button('+ New Group', 'pg-secondary', () => showEditor(groupHeader, 'Group name', '', name => createGroup(name), 'Create')));
@@ -385,10 +391,20 @@ export function installPersonalGrooves(writer, builtIns) {
     event.preventDefault();
     const name = input.value.trim();
     if (!name) { notify('Enter a groove name.'); input.focus(); return; }
+    // Refresh local storage before saving so changes from another tab are kept.
+    const groupId = saveGroup.value;
+    read();
+    if (!storageOK) return;
     if (library.items.some(item => sameName(item.name, name))) { notify('That name already exists. Choose a new name, or open it and use Update.'); return; }
+    const group = library.groups.find(entry => entry.id === groupId);
+    if (groupId && !group) { render(); notify('The selected group no longer exists. Choose another destination.'); return; }
     const createdAt = now();
     const item = {id: makeId(), name, ...snapshot(), createdAt, updatedAt: createdAt};
-    if (save({...library, items: [item, ...library.items]}, 'Groove saved.')) { loadedId = item.id; render(); }
+    if (save(saveNewGroove(library, item, groupId), group ? 'Groove saved to ' + groupPath(library.groups, group) + '.' : 'Groove saved.')) {
+      loadedId = item.id;
+      if (group) openGroupPath(group.id);
+      render();
+    }
   });
   menu.querySelector('.pg-close').addEventListener('click', close);
   menu.addEventListener('keydown', event => event.stopPropagation());
