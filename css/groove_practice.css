@@ -41,9 +41,8 @@
   #TopNav .rightButtons { margin: 0 3px; }
   #TopNav .practice-button { padding-inline: 3px; }
 }
-/* Match the light fullscreen practice background in Stick Control and Akcenty. */
-body.groove-focus-mode { background: #f7fbfd; min-height: 100vh; height: auto; }
-.groove-focus-mode #GrooveWriter { background: #f7fbfd; min-width: 0; min-height: 100vh; }
+body.groove-focus-mode { background: #393939; min-height: 100vh; height: auto; }
+.groove-focus-mode #GrooveWriter { background: #393939; min-width: 0; min-height: 100vh; }
 .groove-focus-mode #GrooveWriter > :not(#RightHandContent) { display: none !important; }
 .groove-focus-mode #RightHandContent {
   top: 0;
@@ -122,7 +121,7 @@ body.ladder-page #GrooveWriter { min-width: 0; min-height: 100vh; }
   top: 0; min-height: 100vh; padding: 20px clamp(8px, 2.5vw, 40px);
 }
 .ladder-page.groove-focus-mode #ladderHeader { display: none; }
-.ladder-page.groove-focus-mode #sheetMusicDiv { padding: 18px 10px 12px; background: #fff; }
+.ladder-page.groove-focus-mode #sheetMusicDiv { padding: 18px 10px 12px; }
 @media (max-width: 850px) {
   .ladder-page #ladderBack { font-size: 13px; margin-inline: 5px; }
   .ladder-page #metronomeLabel { display: none; }
