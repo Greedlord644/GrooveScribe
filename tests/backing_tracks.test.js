@@ -53,6 +53,10 @@ describe('backing track beat clock',()=>{
     expect(clampVolume('music',1.25)).toBe(1.25);
     expect(clampVolume('music',-1)).toBe(0);
     expect(clampVolume('click',4)).toBe(1);
+    expect(clampVolume('snareAccent',4)).toBe(1);
+    expect(clampVolume('snareGhost',4)).toBe(1.5);
+    expect(clampVolume('snareGhost',1.25)).toBe(1.25);
+    expect(clampVolume('snareGhost',-1)).toBe(0);
     expect(clampVolume('drums',.4)).toBe(.4);
   });
   it('stretching changes duration while retaining pitch of a stationary tone',()=>{
@@ -288,9 +292,9 @@ describe('Akcenty snare mix', () => {
     const defaults = normalizePreferences({}, 'akcenty');
     expect(defaults.volumes.snareAccent).toBe(1);
     expect(defaults.volumes.snareGhost).toBe(1);
-    const saved = normalizePreferences({volumes:{drums:.8, click:.9, snareAccent:.35, snareGhost:0}}, 'akcenty');
+    const saved = normalizePreferences({volumes:{drums:.8, click:.9, snareAccent:.35, snareGhost:1.5}}, 'akcenty');
     const restored = normalizePreferences(JSON.parse(JSON.stringify(saved)), 'akcenty');
-    expect(restored.volumes).toEqual({music:1, drums:.8, click:.9, snareAccent:.35, snareGhost:0});
+    expect(restored.volumes).toEqual({music:1, drums:.8, click:.9, snareAccent:.35, snareGhost:1.5});
     expect(normalizePreferences(saved,'stick').volumes.snareAccent).toBeUndefined();
     expect(normalizePreferences(saved,'groove').volumes.snareGhost).toBeUndefined();
     expect(normalizePreferences({volumes:{snareAccent:2,snareGhost:-1}},'akcenty').volumes).toEqual({music:1,drums:1,click:1,snareAccent:1,snareGhost:0});
@@ -314,6 +318,11 @@ describe('Akcenty snare mix', () => {
     mixer.setVolume('snareAccent',0);
     expect(accent.gain.value).toBe(0);
     expect(ghost.gain.value).toBe(.7);
+    mixer.setVolume('snareGhost', 1.5);
+    expect(ghost.gain.value).toBe(1.5);
+    mixer.setVolume('snareGhost', 2);
+    expect(ghost.gain.value).toBe(1.5);
+    expect(accent.gain.value).toBe(0);
     expect(drums.gain.value).toBe(.8);
     expect(click.gain.value).toBe(1);
     mixer.setVolume('snareAccent',1);

@@ -6,6 +6,7 @@ import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
 // No bundled tracks until new material has been approved.
 export const BUILTIN_TRACKS = Object.freeze([]);
 export const MAX_MUSIC_GAIN = 1.5;
+export const MAX_GHOST_GAIN = 1.5;
 
 export const loopLength = (bars, bpm) => bars * 4 * 60 / bpm;
 // Round up to the next downbeat, preserving the whole recording with silence
@@ -56,7 +57,7 @@ export class GrooveBackingClock {
   }
 }
 
-export function clampVolume(key, n) { return Math.min(key === 'music' ? MAX_MUSIC_GAIN : 1, Math.max(0, Number(n) || 0)); }
+export function clampVolume(key, n) { return Math.min(key === 'music' ? MAX_MUSIC_GAIN : key === 'snareGhost' ? MAX_GHOST_GAIN : 1, Math.max(0, Number(n) || 0)); }
 function stopNode(node, at) { try { node.stop(at); } catch { /* already stopped */ } }
 
 export class BackingAudio {

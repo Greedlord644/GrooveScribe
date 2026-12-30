@@ -1,4 +1,4 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=8';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=9';
 import { createLoopEditor } from './backing_loop_editor.js?v=4';
 import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=4';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
@@ -93,7 +93,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   const settings = preferences(key, scope);
   const isAkcenty = scope === 'akcenty';
   const rhythmMixer = mixerRow('drums', isAkcenty ? 'Drums (master)' : 'Drums') +
-    (isAkcenty ? mixerRow('snareAccent', 'Snare Accent') + mixerRow('snareGhost', 'Ghost Notes') : '') +
+    (isAkcenty ? mixerRow('snareAccent', 'Snare Accent') + mixerRow('snareGhost', 'Ghost Notes', MAX_GHOST_GAIN * 100) : '') +
     mixerRow('click', 'Metronome');
   const dialog = document.createElement('dialog');
   dialog.className = 'backing-dialog';
