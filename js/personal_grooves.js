@@ -1,6 +1,8 @@
 // Custom personal groove library for Groove Scribe. GPL v2.
 import { readGrooveLibrary, updateGroove, undoGroove, addToGroup, removeFromGroup, moveInGroup, deleteGroove } from './personal_groove_data.js?v=2';
 
+import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
+
 const STORAGE_KEY = 'groovescribe.personalGrooves.v1';
 const makeId = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const now = () => new Date().toISOString();
@@ -98,6 +100,7 @@ export function installPersonalGrooves(writer, builtIns) {
       writer.loadNewGroove(item.query);
       loadedId = item.id;
       input.value = item.name;
+      window.dispatchEvent(new CustomEvent('gs:personal-groove-loaded',{detail:{id:item.id}}));
       if (closeAfter) {
         close();
         window.scrollTo(0, 0);
@@ -183,6 +186,8 @@ export function installPersonalGrooves(writer, builtIns) {
     const dateText = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toLocaleDateString('en-GB') : '';
     details.append(open, meta);
     if (dateText) details.append(element('small', 'pg-date', (item.createdAt ? 'Created ' : 'Saved ') + dateText));
+    const backing=readBackingLinks()[item.id];
+    if(backing)details.append(element('small','pg-date','Music: '+backing.trackName+' · '+backing.loopName));
     const actions = element('div', 'pg-actions');
     const update = button('Update', 'pg-update', () => {
       const next = updateGroove(item, snapshot(), now());
@@ -194,6 +199,7 @@ export function installPersonalGrooves(writer, builtIns) {
     const remove = button('Delete', 'pg-delete', () => {
       if (!window.confirm('Delete "' + item.name + '" from My Grooves and all groups?')) return;
       if (save(deleteGroove(library, item.id), 'Groove deleted.')) {
+        try{unlinkBacking(item.id);}catch{}
         if (loadedId === item.id) loadedId = null;
         render();
       }
@@ -209,6 +215,7 @@ export function installPersonalGrooves(writer, builtIns) {
       }
     }), 'Rename ' + item.name));
     tools.append(button('Add to Group', 'pg-secondary', () => showGroupPicker(row, item), 'Add to Group: ' + item.name));
+    if(backing)tools.append(button('Unlink music','pg-secondary',()=>{try{unlinkBacking(item.id);notify('Music link removed.');render();}catch{notify('Could not remove music link.');}}));
     if (item.previous) tools.append(button('Undo', 'pg-undo', () => {
       const restored = undoGroove(item, now());
       if (replaceItem(restored, 'Previous version restored.')) {

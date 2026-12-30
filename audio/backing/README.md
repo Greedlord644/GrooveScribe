@@ -1,12 +1,15 @@
 # Practice backing tracks
 
-No built-in music is currently included. Users can import their own or
-authorized audio into local browser storage, with manual BPM and automatic, conservative first-beat estimation. Whole-track
-looping is automatic. After importing, Edit loop opens the waveform editor
-with bar-snapped draggable boundaries, native-tempo preview, editable
-bar/time fields, and manual first-beat alignment. Saved ranges persist per track. Imported audio is not uploaded to this repository.
+No built-in music is included. Import authorized audio into local browser
+storage; original files never leave the browser. The import editor and the
+per-track editor use quarter-note-snapped waveform selection, native-tempo
+loop preview with the normal metronome samples, named loops, and non-destructive
+audio cuts. Named loops can be linked to saved personal grooves. The original
+uploaded file is retained; work on the edited audio is reproduced on reload.
 
-The backing player uses shared-clock looping and on-device pitch-preserving
-time stretching (with synchronized varispeed fallback). The independent
-music gain extends to 400%, with peak compression for music only; drum and
-metronome volume are available separately even when music is turned off.
+Playback follows the shared musical clock, including resume a measure back
+inside the current loop. Native-tempo audio is leveled using gated RMS
+normalization, slow stereo-linked dynamic gain correction and peak protection.
+Music gain is independently adjustable from 0% to 150%; drums and click keep
+their independent settings. Pitch-preserving time stretching is used within
+the existing duration/tempo limits, with synchronized varispeed fallback.

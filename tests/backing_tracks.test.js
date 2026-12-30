@@ -1,151 +1,172 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBars } from '../js/backing_audio.js';
-import { normalizeRange, snapBar, boundarySeconds, moveRange, resizeRange, estimateFirstBeat } from '../js/backing_range.js';
+import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
+import { normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
+import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
 
-describe('backing track beat clock', () => {
-  const batch = (bpm, requestedMs = 0, offsetMs = 0, countIn = false) => ({
-    bpm, requestedMs, offsetMs, countIn, durationMs: 4 * 60 / bpm * 1000 + .5
-  });
-  it('starts on the first beat after count-in and carries music beyond a one-bar groove', () => {
-    const clock = new GrooveBackingClock();
-    clock.begin(true);
-    expect(clock.batch(batch(145, 0, 0, true))).toBe(null);
+function audioFixture(length, sampleRate=1000, fn=()=>.5) {
+  const pcm=Float32Array.from({length},(_,i)=>fn(i));
+  return {duration:length/sampleRate,length,sampleRate,numberOfChannels:1,getChannelData:()=>pcm};
+}
+function fakeContext(decoded) {
+  return {
+    decodeAudioData:async()=>decoded,
+    createBuffer:(channels,length,rate)=>{const data=Array.from({length:channels},()=>new Float32Array(length));
+      return {duration:length/rate,length,sampleRate:rate,numberOfChannels:channels,getChannelData:c=>data[c]};}
+  };
+}
+const file={arrayBuffer:async()=>new ArrayBuffer(1)};
+const noNormalization=buffer=>({buffer,gainDb:0});
+
+describe('backing track beat clock',()=>{
+  const batch=(bpm,requestedMs=0,offsetMs=0,countIn=false)=>({bpm,requestedMs,offsetMs,countIn,durationMs:4*60/bpm*1000+.5});
+  it('starts on the first beat after count-in and carries music beyond a one-bar groove',()=>{
+    const clock=new GrooveBackingClock(); clock.begin(true);
+    expect(clock.batch(batch(145,0,0,true))).toBe(null);
     expect(clock.batch(batch(145))).toBe(0);
-    for (let i = 1; i < 16; i++) expect(clock.batch(batch(145))).toBe(i * 4);
-    expect(mod(clock.batch(batch(145)), 64)).toBe(0);
+    for(let i=1;i<16;i++)expect(clock.batch(batch(145))).toBe(i*4);
+    expect(mod(clock.batch(batch(145)),64)).toBe(0);
   });
-  it('tracks continued MIDI batches, tempo changes and resume without jumping a bar', () => {
-    const clock = new GrooveBackingClock(); clock.begin(true);
+  it('tracks continued MIDI batches, tempo changes and resume',()=>{
+    const clock=new GrooveBackingClock();clock.begin(true);
     expect(clock.batch(batch(145))).toBe(0);
-    expect(clock.batch(batch(145, 410, 60 / 145 * 1000))).toBeCloseTo(1);
+    expect(clock.batch(batch(145,410,60/145*1000))).toBeCloseTo(1);
     expect(clock.batch(batch(150))).toBe(4);
-    clock.begin(false);
-    expect(clock.batch(batch(150, 0, 0))).toBe(4);
-    clock.begin(true);
-    expect(clock.batch(batch(120))).toBe(0);
-    expect(trackBeats(8 * 60 / 145 * 1000 + .5, 145)).toBe(8);
+    clock.begin(false);expect(clock.batch(batch(150))).toBe(4);
+    clock.begin(true);expect(clock.batch(batch(120))).toBe(0);
+    expect(trackBeats(8*60/145*1000+.5,145)).toBe(8);
   });
-  it('has no unapproved bundled tracks, and supports arbitrary musical loop lengths', () => {
+  it('supports arbitrary lengths and no bundled music',()=>{
     expect(BUILTIN_TRACKS.length).toBe(0);
-    expect(loopLength(16, 145)).toBeCloseTo(26.48275862);
-    expect(loopLength(97, 145)).toBeCloseTo(160.551724);
+    expect(loopLength(16,145)).toBeCloseTo(26.48275862);
+    expect(loopLength(97,145)).toBeCloseTo(160.551724);
+    expect(automaticLoopBars(206.928,145)).toBe(125);
+    expect(automaticLoopBeats(206.896542,145)).toBe(500);
+    expect(automaticLoopBeats(206.928,145)).toBe(500);
+    expect(automaticLoopBeats(16.75,120)).toBe(34);
+    expect(automaticLoopBeats(17,120,1)).toBe(32);
+    expect(()=>automaticLoopBeats(1,120,1)).toThrow();
   });
-  it('calculates the full 125-bar track at 145 BPM, tolerating tiny padding', () => {
-    expect(automaticLoopBars(206.896542, 145)).toBe(125);
-    expect(automaticLoopBars(206.928, 145)).toBe(125);
-    expect(automaticLoopBars(loopLength(8, 120) + .75, 120)).toBe(9);
-    expect(automaticLoopBars(17, 120, 1)).toBe(8);
-    expect(automaticLoopBars(.7, 120)).toBe(1);
-    expect(() => automaticLoopBars(1, 120, 1)).toThrow();
+  it('limits music to 150%, clamps old saved settings and keeps drum/click range',()=>{
+    expect(clampVolume('music',4)).toBe(1.5);
+    expect(clampVolume('music',1.25)).toBe(1.25);
+    expect(clampVolume('music',-1)).toBe(0);
+    expect(clampVolume('click',4)).toBe(1);
+    expect(clampVolume('drums',.4)).toBe(.4);
   });
-  it('imports a full recording with a silent pad to the next downbeat, without changing manual loops', async () => {
-    const sampleRate = 1000, input = Float32Array.from({ length: 2700 }, () => .5);
-    const ctx = {
-      decodeAudioData: async () => ({ duration: 2.7, length: 2700, sampleRate, numberOfChannels: 1, getChannelData: () => input }),
-      createBuffer: (channels, length, rate) => {
-        const data = new Float32Array(length);
-        return { numberOfChannels: channels, length, sampleRate: rate, getChannelData: () => data };
-      }
-    };
-    const audio = new BackingAudio({ context: () => ctx, status: () => {}, volumes: {} });
-    const track = { file: { arrayBuffer: async () => new ArrayBuffer(1) }, name: 'Test', start: 0, bpm: 120, autoLoop: true, bars: null };
-    expect(await audio.load(track)).toBe(true);
-    expect(track.bars).toBe(2);
-    expect(audio.buffer.length).toBe(4000);
-    expect(audio.buffer.getChannelData(0)[2500]).toBe(.5);
-    expect(audio.buffer.getChannelData(0)[3000]).toBe(0);
-    expect(await audio.load({...track, autoLoop: false, bars: 1})).toBe(true);
-    expect(audio.buffer.length).toBe(2000);
-    expect(await audio.load({...track, autoLoop: false, bars: 2})).toBe(false);
-  });
-  it('allows extra gain on music but keeps drum and click volumes in the original range', () => {
-    expect(clampVolume('music', 4)).toBe(4);
-    expect(clampVolume('music', 5)).toBe(4);
-    expect(clampVolume('music', -1)).toBe(0);
-    expect(clampVolume('click', 4)).toBe(1);
-    expect(clampVolume('drums', 0.4)).toBe(0.4);
-  });
-  it('stretching changes duration while retaining the pitch of a stationary tone', () => {
-    const sr = 8000, length = sr * 2;
-    const source = Float32Array.from({ length }, (_, i) => .5 * Math.sin(2 * Math.PI * 220 * i / sr));
-    const [slower] = stretchLoop([source], sr, sr * 3);
-    expect(slower.length).toBe(sr * 3);
-    let crossings = 0;
-    for (let i = sr; i < sr * 2; i++) if (slower[i - 1] < 0 && slower[i] >= 0) crossings++;
-    expect(Math.abs(crossings - 220) < 4).toBe(true);
+  it('stretching changes duration while retaining pitch of a stationary tone',()=>{
+    const sr=8000,length=sr*2,source=Float32Array.from({length},(_,i)=>.5*Math.sin(2*Math.PI*220*i/sr));
+    const [slower]=stretchLoop([source],sr,sr*3);
+    expect(slower.length).toBe(sr*3);
+    let crossings=0;
+    for(let i=sr;i<sr*2;i++)if(slower[i-1]<0&&slower[i]>=0)crossings++;
+    expect(Math.abs(crossings-220)<4).toBe(true);
     expect(slower.every(Number.isFinite)).toBe(true);
   });
-  it('schedules a source on the shared clock, avoids needless restart, stops on pause', () => {
-    const mockParam = () => ({ value: 0, setValueAtTime(){}, linearRampToValueAtTime(){}, cancelScheduledValues(){}, setTargetAtTime(){} });
-    let started = [], stopped = [];
-    const ctx = { currentTime: 0, destination: {}, createGain: () => ({ gain: mockParam(), connect(){}, disconnect(){} }),
-      createBufferSource: () => ({ playbackRate: mockParam(), connect(){}, disconnect(){},
-        start: (when, offset) => started.push([when, offset]), stop: when => stopped.push(when) }) };
-    const audio = new BackingAudio({ context: () => ctx, status: () => {}, volumes: { music: .5, drums: 1, click: 1 } });
-    audio.enabled = true; audio.track = {name: 'Fixture', bpm: 145, bars: 16}; audio.buffer = { duration: loopLength(16, 145) };
-    audio.sync(ctx, .05, 0, 145);
-    expect(started).toEqual([[.05, 0]]);
-    ctx.currentTime = .05 + 4 * 60/145;
-    audio.sync(ctx, ctx.currentTime, 4, 145);
-    expect(started.length).toBe(1);
-    audio.stop();
-    expect(stopped.length).toBe(1);
-    expect(audio.lastClock).toBe(null);
-    audio.clearTrack();
-    expect(audio.track).toBe(null);
-    expect(audio.buffer).toBe(null);
+  it('schedules a source on shared clock, rewinds one actual measure on pause and preserves resume through count-in',()=>{
+    const mockParam=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},cancelScheduledValues(){},setTargetAtTime(){}});
+    const started=[],stopped=[];
+    const ctx={currentTime:0,destination:{},createGain:()=>({gain:mockParam(),connect(){},disconnect(){}}),
+      createBufferSource:()=>({playbackRate:mockParam(),connect(){},disconnect(){},start:(when,offset)=>started.push([when,offset]),stop:when=>stopped.push(when)})};
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{music:.5,drums:1,click:1}});
+    audio.enabled=true;audio.track={name:'Fixture',bpm:145,bars:125,beats:500};audio.selection={start:0,end:500};audio.buffer={duration:loopLength(125,145)};
+    audio.sync(ctx,.05,0,145);expect(started).toEqual([[.05,0]]);
+    ctx.currentTime=.05+4*60/145;audio.sync(ctx,ctx.currentTime,4,145);expect(started.length).toBe(1);
+    // Pause on bar 120, beat 3. Resume from bar 119, beat 1.
+    ctx.currentTime=.05+478*60/145;audio.pause();
+    expect(audio.resumePhase).toBe(472);expect(stopped.length).toBe(1);
+    audio.waitForCountIn();expect(audio.resumePhase).toBe(472);
+    audio.sync(ctx,ctx.currentTime+.05,0,145);
+    expect(started[1][1]).toBeCloseTo(472*60/145);
+    ctx.currentTime+=.05+4*60/145;audio.sync(ctx,ctx.currentTime,4,145);expect(started.length).toBe(2);
+    audio.stop();expect(audio.resumePhase).toBe(null);expect(audio.phaseOffset).toBe(0);
+    audio.clearTrack();expect(audio.track).toBe(null);expect(audio.buffer).toBe(null);
+    expect(previousBarPhase({start:29,end:50},2)).toBe(0);
+    expect(previousBarPhase({start:29,end:50},12)).toBe(7);
   });
 });
-
-describe('editable backing track range', () => {
-  it('uses exclusive measure boundaries, including the requested bars 8 to 17', () => {
-    const total = 125, bpm = 145, firstBeat = .4;
-    const selected = normalizeRange({start:7,end:16}, total);
-    expect(selected.end - selected.start).toBe(9);
-    expect(snapBar(boundarySeconds(7, firstBeat, bpm) + .1, firstBeat, bpm, total)).toBe(7);
-    expect(moveRange(selected, 4, total)).toEqual({start:11,end:20});
-    expect(moveRange(selected, -99, total)).toEqual({start:0,end:9});
-    expect(moveRange(selected, 999, total)).toEqual({start:116,end:125});
-    expect(resizeRange(selected, 'start', 99, total)).toEqual({start:15,end:16});
-    expect(resizeRange(selected, 'end', -1, total)).toEqual({start:7,end:8});
-    expect(resizeRange(selected, 'end', 999, total)).toEqual({start:7,end:125});
+describe('quarter-note loop selection and local editing',()=>{
+  it('migrates existing bar-based saved ranges without changing their musical content',()=>{
+    const old=migrateRange({autoLoop:true,loopRange:{start:7,end:16}});
+    expect(old.loopRange).toEqual({start:28,end:64});
+    expect(migrateRange(old).loopRange).toEqual(old.loopRange);
+    expect(migrateRange({autoLoop:false,bars:16}).loopRange).toEqual({start:0,end:64});
+    expect(migrateRange({autoLoop:true,bars:125,loopRange:null}).loopRange).toBe(null);
   });
-  it('estimates clear leading silence but keeps zero for sound already at the beginning', () => {
-    const sampleRate = 1000;
-    const make = offset => {
-      const input = Float32Array.from({length:4000}, (_, i) => i < offset ? 0 : .3 * Math.sin((i-offset) * .5));
-      return {duration:4,length:input.length,sampleRate,numberOfChannels:1,getChannelData:()=>input};
-    };
+  it('snaps quarter-note boundaries, moves and resizes, including arbitrary beats',()=>{
+    const total=500,bpm=145,first=.4,selected=normalizeRange({start:17,end:31},total);
+    expect(beatLabel(17)).toBe('5.2');expect(beatLabel(31)).toBe('8.4');
+    expect(describeRange(selected)).toBe('5.2 → 8.4 · 3 bars + 2 beats');
+    expect(snapBeat(boundarySeconds(17,first,bpm)+.08,first,bpm,total)).toBe(17);
+    expect(snapBeat(boundarySeconds(17,first,bpm)+.3,first,bpm,total)).toBe(18);
+    expect(moveRange(selected,4,total)).toEqual({start:21,end:35});
+    expect(moveRange(selected,-99,total)).toEqual({start:0,end:14});
+    expect(moveRange(selected,999,total)).toEqual({start:486,end:500});
+    expect(resizeRange(selected,'start',99,total)).toEqual({start:30,end:31});
+    expect(resizeRange(selected,'end',-1,total)).toEqual({start:17,end:18});
+  });
+  it('estimates silence conservatively',()=>{
+    const make=offset=>audioFixture(4000,1000,i=>i<offset?0:.3*Math.sin((i-offset)*.5));
     expect(estimateFirstBeat(make(400)).detected).toBe(true);
-    expect(estimateFirstBeat(make(400)).seconds).toBeCloseTo(.4, 2);
+    expect(estimateFirstBeat(make(400)).seconds).toBeCloseTo(.4,2);
     expect(estimateFirstBeat(make(0)).seconds).toBe(0);
   });
-  it('crops to the exact selected audio, restores whole track, and reloads a saved range', async () => {
-    const sampleRate = 1000;
-    // Values encode source bar number (fixture, not music).
-    const input = Float32Array.from({length:40000}, (_, i) => Math.floor(i / 2000) / 20);
-    const decoded = {duration:40, length:40000, sampleRate, numberOfChannels:1, getChannelData:()=>input};
-    const ctx = {decodeAudioData:async()=>decoded,createBuffer:(channels,length,rate)=>{
-      const data = new Float32Array(length);
-      return {numberOfChannels:channels,length,sampleRate:rate,duration:length/rate,getChannelData:()=>data};
-    }};
-    const backing = new BackingAudio({context:()=>ctx,status:()=>{},volumes:{}});
-    const old = {name:'Old',file:{arrayBuffer:async()=>new ArrayBuffer(1)},bpm:120,start:0,bars:16,autoLoop:false};
-    expect(await backing.load(old)).toBe(true);
-    expect(backing.totalBars).toBe(20);
-    expect(backing.selection).toEqual({start:0,end:16});
-    const next = {...old,autoLoop:true,loopRange:{start:7,end:16}};
-    backing.configureRange(next);
-    expect(backing.track.bars).toBe(9);
-    expect(backing.buffer.duration).toBe(18);
-    expect(backing.buffer.getChannelData(0)[100]).toBeCloseTo(.35);
-    expect(backing.buffer.getChannelData(0)[16100]).toBeCloseTo(.75);
-    expect(await backing.load({...next})).toBe(true);
-    expect(backing.selection).toEqual({start:7,end:16});
-    backing.configureRange({...next,loopRange:null});
-    expect(backing.selection).toEqual({start:0,end:20});
-    expect(backing.buffer.duration).toBe(40);
-    expect(backing.source).toBe(decoded);
+  it('pads partial final quarter note and selects exact PCM on arbitrary beat boundaries',async()=>{
+    const decoded=audioFixture(2700),ctx=fakeContext(decoded);
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{},normalize:noNormalization});
+    expect(await audio.load({name:'Test',file,bpm:120,start:0,autoLoop:true})).toBe(true);
+    expect(audio.totalBeats).toBe(6);expect(audio.buffer.length).toBe(3000);
+    expect(audio.buffer.getChannelData(0)[2500]).toBe(.5);expect(audio.buffer.getChannelData(0)[2800]).toBe(0);
+    const next={...audio.track,loopRange:{start:1,end:3}};
+    audio.configureRange(next);expect(audio.track.beats).toBe(2);expect(audio.buffer.duration).toBe(1);
+    expect(await audio.load({...next})).toBe(true);expect(audio.selection).toEqual({start:1,end:3});
+    audio.configureRange({...next,loopRange:null});expect(audio.selection).toEqual({start:0,end:6});
+  });
+  it('removes selected PCM without altering source, applies cuts on reload and remaps named loops',async()=>{
+    const decoded=audioFixture(40000,1000,i=>Math.floor(i/500)/100),ctx=fakeContext(decoded);
+    const cut={from:5,to:7};
+    const result=cutAudio(ctx,decoded,cut);
+    expect(result.length).toBe(38000);expect(decoded.length).toBe(40000);
+    expect(result.getChannelData(0)[5500]).toBeCloseTo(.15);
+    expect(applyCuts(ctx,decoded,[cut]).getChannelData(0)[5500]).toBeCloseTo(.15);
+    expect(remapAfterCut({start:12,end:20},{start:10,end:14},76)).toEqual({start:10,end:16});
+    expect(remapAfterCut({start:11,end:13},{start:10,end:14},76)).toBe(null);
+    expect(()=>cutAudio(ctx,decoded,{from:0,to:40})).toThrow();
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{},normalize:noNormalization});
+    const track={name:'Test',file,bpm:120,start:0,rangeVersion:2,autoLoop:true,cuts:[cut],
+      loopRange:{start:11,end:20},presets:[{id:'p',name:'Fill',range:{start:11,end:20}}],activeLoopId:'p'};
+    expect(await audio.load(track)).toBe(true);
+    expect(audio.source.duration).toBe(38);expect(audio.buffer.duration).toBe(4.5);
+    expect(audio.selection).toEqual({start:11,end:20});expect(audio.track.presets[0].name).toBe('Fill');
+    expect(audio.buffer.getChannelData(0)[100]).toBeCloseTo(.15);
+  });
+});
+describe('music leveling and groove links',()=>{
+  it('brings quiet and loud recordings closer, reduces contrast and limits peaks',()=>{
+    const make=level=>audioFixture(8000,1000,i=>level*Math.sin(i*.3));
+    const quiet=make(.02),loud=make(.8);
+    const rms=(a,start=0,end=a.length)=>Math.sqrt(a.getChannelData(0).subarray(start,end).reduce((s,x)=>s+x*x,0)/(end-start));
+    normalizeMusic(quiet);normalizeMusic(loud);
+    expect(rms(quiet)>0.08).toBe(true);expect(rms(loud)<.24).toBe(true);
+    expect(Math.abs(20*Math.log10(rms(quiet)/rms(loud)))<4).toBe(true);
+    const section=audioFixture(16000,1000,i=>(i<8000?.08:.8)*Math.sin(i*.3));
+    const ratio=rms(section,11000,15000)/rms(section,2000,6000);
+    normalizeMusic(section);
+    expect(rms(section,11000,15000)/rms(section,2000,6000)<ratio).toBe(true);
+    expect(section.getChannelData(0).every(v=>Math.abs(v)<.92)).toBe(true);
+    expect(Math.abs(softPeak(4))<.92).toBe(true);
+  });
+  it('saves and updates a groove link and removes deleted loops',()=>{
+    const storage=new Map();
+    const original=globalThis.localStorage;
+    globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)};
+    try{
+      const track={id:'t',name:'Song'},preset={id:'p',name:'Fill'};
+      linkBacking('g',track,preset);expect(readBackingLinks().g.loopId).toBe('p');
+      updateBackingLinkNames(track,[{...preset,name:'Verse'}]);expect(readBackingLinks().g.loopName).toBe('Verse');
+      linkBacking('other',track,preset);unlinkBacking('other');expect(readBackingLinks().other).toBe(undefined);
+      removeBackingLinks('t','p');expect(readBackingLinks()).toEqual({});
+    }finally{if(original===undefined)delete globalThis.localStorage;else globalThis.localStorage=original;}
   });
 });

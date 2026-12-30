@@ -12,8 +12,8 @@ import { GrooveWriter } from './groove_writer.js?v=8';
 import { GrooveUtils } from './groove_utils.js?v=6';
 import { grooves } from './grooves.js';
 import { installGroovePractice } from './groove_practice.js?v=2';
-import { installGrooveBacking } from './backing_ui.js?v=5';
-import { installPersonalGrooves } from './personal_grooves.js?v=4';
+import { installGrooveBacking } from './backing_ui.js?v=6';
+import { installPersonalGrooves } from './personal_grooves.js?v=5';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.

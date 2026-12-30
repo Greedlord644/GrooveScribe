@@ -1,6 +1,7 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=4';
-import { createLoopEditor } from './backing_loop_editor.js?v=1';
-import { describeRange } from './backing_range.js?v=1';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=5';
+import { createLoopEditor } from './backing_loop_editor.js?v=2';
+import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=2';
+import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
 
 const DB = 'groovescribe.backingTracks.v1';
 function openDB() {
@@ -69,6 +70,10 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     <div class="backing-loop-row" id="backing-loop-row" hidden>
       <span id="backing-loop-summary"></span><button type="button" id="backing-edit-loop" disabled>Edit loop</button>
     </div>
+    <div class="backing-preset-row" id="backing-preset-row" hidden>
+      <label>Saved loops <select id="backing-presets" aria-label="Saved loops"></select></label>
+      <button type="button" id="backing-delete-preset" disabled title="Delete selected saved loop">Delete loop</button>
+    </div>
     <div class="backing-mixer">
       ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
       ${rhythmMixer}
@@ -82,7 +87,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
       <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
       <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
-      <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><button type="submit" id="backing-save">Save track</button>
+      <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><div class="backing-actions"><button type="submit" id="backing-edit-import">Edit before saving</button><button type="submit" id="backing-save">Save track</button></div>
     </form>`;
   const volumeDialog = document.createElement('dialog');
   volumeDialog.className = 'backing-dialog volume-dialog';
@@ -107,34 +112,84 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   let loadedId = '';
   let prepareTimer = null;
   let recoveredTracks = false;
-  const editor = createLoopEditor({ controller, onSave: async next => {
-    // Validate before writing; do not mutate the currently playing selection
-    // until the local database transaction succeeds.
-    const prepared = controller.prepareRange(next);
-    await requestDB('readwrite', 'put', next);
-    controller.configureRange(next, controller.context(), prepared);
-    imported = imported.map(t => t.id === next.id ? next : t);
-    tracks = [...BUILTIN_TRACKS, ...imported];
-    onLoopChanged();
-    controller.prepare(getTempo());
-    updateLoopInfo();
-  }});
-  function updateLoopInfo() {
-    const row = $('backing-loop-row'), edit = $('backing-edit-loop');
-    const chosen = imported.some(t => t.id === settings.track);
-    row.hidden = !chosen;
-    const ready = chosen && loadedId === settings.track && controller.track?.id === settings.track &&
-      !!controller.source && !!controller.selection;
-    edit.disabled = !ready;
-    $('backing-loop-summary').textContent = ready
-      ? (controller.selection.start === 0 && controller.selection.end === controller.totalBars
-        ? 'Whole track · ' + controller.totalBars + ' bars'
-        : describeRange(controller.selection))
-      : 'Loading track…';
+  let importDraft=null, importing=false, applying=false;
+  async function commitTrack(next,source,grooveId=''){
+    if(applying)throw Error('Wait for the current loop update to finish.');
+    applying=true;buttonState();
+    try{
+      const prepared=controller.prepareRange(next,controller.context(),source);
+      next.beats=prepared.beats;next.bars=prepared.bars;
+      await requestDB('readwrite','put',next);
+      controller.configureRange(next,controller.context(),prepared);
+      const existing=imported.some(t=>t.id===next.id);
+      imported=existing?imported.map(t=>t.id===next.id?next:t):[...imported,next];
+      settings.track=next.id;loadedId=next.id;saveSettings();renderTracks();
+      onLoopChanged();controller.prepare(getTempo());
+      try{
+        updateBackingLinkNames(next,next.presets||[]);
+        const preset=(next.presets||[]).find(p=>p.id===next.activeLoopId);
+        if(grooveId&&preset)linkBacking(grooveId,next,preset);
+      }catch{report('Loop saved, but groove links could not be saved.',true);}
+    }finally{applying=false;buttonState();}
   }
-  $('backing-edit-loop').addEventListener('click', () => {
+  function importBusy(on){
+    importing=on;
+    $('backing-save').disabled=on;$('backing-edit-import').disabled=on;
+    $('backing-delete').disabled=on;
+    buttonState();
+  }
+  function finishImport(){
+    importDraft=null;form.reset();form.hidden=true;importBusy(false);
+    report('Saved in My Backing Tracks.');
+  }
+  function cancelImport(){
+    importDraft=null;loadedId='';controller.clearTrack();
+    importBusy(false);
+    if(settings.track)void loadSelected(true);
+    else report('No backing tracks. Import an audio file to get started.');
+  }
+  const editor=createLoopEditor({controller,onSave:async(next,source,grooveId)=>{
+    await commitTrack(next,source,grooveId);
+    if(importDraft)finishImport();
+  },onClose:saved=>{if(importDraft&&!saved)cancelImport();}});
+  function updateLoopInfo() {
+    const row=$('backing-loop-row'),edit=$('backing-edit-loop'),presetRow=$('backing-preset-row'),picker=$('backing-presets');
+    const chosen=imported.some(t=>t.id===settings.track);
+    row.hidden=!chosen;presetRow.hidden=!chosen;
+    const ready=!importing&&!applying&&chosen&&loadedId===settings.track&&controller.track?.id===settings.track&&!!controller.source&&!!controller.selection;
+    edit.disabled=!ready;picker.disabled=!ready;
+    const track=ready?controller.track:null;
+    const whole=ready&&controller.selection.start===0&&controller.selection.end===controller.totalBeats;
+    $('backing-loop-summary').textContent=ready?(whole?'Whole track · '+durationLabel(controller.totalBeats):describeRange(controller.selection)):'Loading track…';
+    picker.replaceChildren(new Option('Whole track','__whole__'));
+    if(ready){
+      const presets=track.presets||[];
+      if(!whole&&!track.activeLoopId)picker.add(new Option('Current selection','__current__'));
+      for(const p of presets)picker.add(new Option(p.name+' · '+describeRange(p.range),p.id));
+      picker.value=track.activeLoopId&&presets.some(p=>p.id===track.activeLoopId)?track.activeLoopId:whole?'__whole__':'__current__';
+    }
+    $('backing-delete-preset').disabled=!ready||!track.activeLoopId;
+  }
+  $('backing-edit-loop').addEventListener('click',()=>{
+    pausePractice();if(!editor.open())report('Wait for the audio file to finish loading.',true);
+  });
+  async function choosePreset(value){
+    const track=controller.track;
+    if(!track||!controller.source||importing||value==='__current__')return;
+    const preset=(track.presets||[]).find(p=>p.id===value);
+    if(value!=='__whole__'&&!preset)return;
     pausePractice();
-    if (!editor.open()) report('Wait for the audio file to finish loading.', true);
+    const next={...track,rangeVersion:2,activeLoopId:preset?.id||null,loopRange:preset?{...preset.range}:null};
+    await commitTrack(next,controller.source);
+  }
+  $('backing-presets').addEventListener('change',()=>{void choosePreset($('backing-presets').value).catch(e=>{report(e.message,true);updateLoopInfo();});});
+  $('backing-delete-preset').addEventListener('click',async()=>{
+    const track=controller.track,preset=(track?.presets||[]).find(p=>p.id===track.activeLoopId);
+    if(!preset||!window.confirm('Delete saved loop "'+preset.name+'"? Audio will not be deleted.'))return;
+    try{
+      pausePractice();await commitTrack({...track,activeLoopId:null,presets:track.presets.filter(p=>p.id!==preset.id)},controller.source);
+      report('Saved loop deleted.');
+    }catch(e){report(e.message,true);}
   });
   // Preserve the original MIDI soundfont rendering; the two existing output
   // branches are routed through independent unity-gain buses.
@@ -148,8 +203,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     button.classList.toggle('practice-active', settings.enabled);
     enabled.checked = settings.enabled;
     $('backing-delete').hidden = !imported.some(t => t.id === settings.track);
-    enabled.disabled = !tracks.length;
-    selector.disabled = !tracks.length;
+    enabled.disabled = importing || applying || !tracks.length;
+    selector.disabled = importing || applying || !tracks.length;
+    $('backing-delete').disabled=importing||applying;
     updateLoopInfo();
   }
   function renderTracks() {
@@ -209,7 +265,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   controller.enabled = settings.enabled;
   renderTracks();
   const recovered = requestDB('readonly', 'getAll').then(items => {
-    imported = items;
+    imported = items.map(migrateRange);
     recoveredTracks = true;
     renderTracks();
     if (settings.enabled && !loading) return loadSelected();
@@ -221,6 +277,24 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     renderTracks();
   });
   
+  if(scope==='groove')window.addEventListener('gs:personal-groove-loaded',event=>{
+    const link=readBackingLinks()[event.detail?.id];
+    if(!link)return;
+    void (async()=>{
+      await recovered;
+      const track=imported.find(t=>t.id===link.trackId),preset=track?.presets?.find(p=>p.id===link.loopId);
+      if(!track||!preset){report('The linked backing loop is no longer available.',true);return;}
+      const next={...track,activeLoopId:preset.id,loopRange:{...preset.range},rangeVersion:2};
+      settings.track=track.id;settings.enabled=true;saveSettings();controller.setEnabled(true);
+      imported=imported.map(t=>t.id===next.id?next:t);
+      renderTracks();
+      if(loadedId===track.id&&controller.track?.id===track.id&&controller.source&&controller.buffer)await commitTrack(next,controller.source);
+      else {
+        onLoopChanged();const ok=await loadSelected(true);
+        if(ok&&settings.track===next.id){await requestDB('readwrite','put',next);updateLoopInfo();}
+      }
+    })().catch(e=>report('Could not load linked loop: '+e.message,true));
+  });
   button.addEventListener('click', () => {
     dialog.showModal();
     if ((!controller.buffer || loadedId !== settings.track) && !loading) void recovered.then(() => loadSelected());
@@ -291,29 +365,26 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   fileInput.addEventListener('change', () => {
     if (fileInput.files[0]) nameInput.value = fileInput.files[0].name.replace(/\.[^.]+$/, '').slice(0, 80);
   });
-  form.addEventListener('submit', async e => {
+  form.addEventListener('submit',async e=>{
     e.preventDefault();
-    const file = fileInput.files[0], bpm = Number($('backing-bpm').value);
-    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300)) return;
+    if(importing)return;
+    const file=fileInput.files[0],bpm=Number($('backing-bpm').value);
+    if(!file||!nameInput.value.trim()||!(bpm>=20&&bpm<=300))return;
     importError('');
-    if (file.size > 100 * 1024 * 1024) { importError('Choose a file under 100 MB.'); return; }
-    const saveButton = $('backing-save');
-    saveButton.disabled = true; $('backing-edit-loop').disabled = true;
-    selector.disabled = true; $('backing-delete').disabled = true; enabled.disabled = true;
-    const track = { id: 'local-' + crypto.randomUUID(), name: nameInput.value.trim(), file, bpm,
-      bars: null, start: null, autoLoop: true, loopRange: null };
-    const previous = settings.track;
-    try {
-      if (!(await controller.load(track))) { importError(status.textContent); loadedId = ''; return; }
-      await requestDB('readwrite', 'put', track);
-      imported.push(track); settings.track = track.id; loadedId = track.id;
-      saveSettings(); renderTracks(); form.reset(); form.hidden = true;
-      controller.prepare(getTempo());
-      report('Saved in My Backing Tracks.');
-    } catch (error) {
-      importError('Could not save this track locally. ' + (error.message || ''));
-      settings.track = previous; loadedId = '';
-    } finally { saveButton.disabled = false; $('backing-delete').disabled = false; buttonState(); if (loadedId === '') void loadSelected(true); }
+    if(file.size>100*1024*1024){importError('Choose a file under 100 MB.');return;}
+    const editFirst=e.submitter?.id==='backing-edit-import';
+    pausePractice();importBusy(true);loadedId='';
+    const track={id:'local-'+crypto.randomUUID(),name:nameInput.value.trim(),file,bpm,
+      bars:null,start:null,autoLoop:true,rangeVersion:2,loopRange:null,presets:[],cuts:[]};
+    try{
+      if(!(await controller.load(track)))throw Error(status.textContent);
+      if(editFirst){
+        importDraft=track;
+        if(!editor.open({importing:true}))throw Error('Could not open loop editor.');
+      }else{
+        await commitTrack(track,controller.source);finishImport();
+      }
+    }catch(error){importError('Could not import track: '+error.message);cancelImport();}
   });
   $('backing-delete').addEventListener('click', async () => {
     const track = imported.find(t => t.id === settings.track);
@@ -328,6 +399,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     }
     try {
       await requestDB('readwrite', 'delete', track.id);
+      try{removeBackingLinks(track.id);}catch{}
       imported = imported.filter(t => t.id !== track.id);
       settings.track = imported[0]?.id || BUILTIN_TRACKS[0]?.id || '';
       deleteButton.dataset.confirm = ''; deleteButton.textContent = 'Delete track';
@@ -354,17 +426,17 @@ export function installGrooveBacking(writer) {
   });
   const clock = new GrooveBackingClock();
   clock.begin();
-  utils.backingBegin = fresh => { clock.begin(fresh); if (fresh) controller.stop(); };
+  utils.backingBegin = fresh => { clock.begin(fresh); if (fresh && controller.resumePhase===null) controller.stop(); };
   globalThis.MIDI.Player.onBackingBatch = batch => {
     try {
       const beat = clock.batch({ ...batch, countIn: !!utils.practiceCountIn });
-      if (beat === null) controller.stop();
+      if (beat === null) controller.waitForCountIn();
       else controller.sync(batch.ctx, batch.when, beat, batch.bpm);
     } catch (error) { controller.report('Backing track error: ' + error.message, true); }
   };
   for (const name of ['pauseEvent', 'stopEvent']) {
     const previous = utils.midiEventCallbacks[name];
-    utils.midiEventCallbacks[name] = function (...args) { controller.stop(); return previous.apply(this, args); };
+    utils.midiEventCallbacks[name] = function (...args) { if(name==='pauseEvent')controller.pause();else controller.stop(); return previous.apply(this, args); };
   }
   const oldTempoChange = utils.tempoChangeCallback;
   utils.tempoChangeCallback = bpm => {

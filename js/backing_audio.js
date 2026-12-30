@@ -1,9 +1,10 @@
-import { estimateFirstBeat, normalizeRange, makeLoopBuffer } from './backing_range.js?v=1';
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase } from './backing_range.js?v=2';
+import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL } from './constants.js';
 
 // No bundled tracks until new material has been approved.
 export const BUILTIN_TRACKS = Object.freeze([]);
-export const MAX_MUSIC_GAIN = 4;
+export const MAX_MUSIC_GAIN = 1.5;
 
 export const loopLength = (bars, bpm) => bars * 4 * 60 / bpm;
 // Round up to the next downbeat, preserving the whole recording with silence
@@ -15,6 +16,11 @@ export function automaticLoopBars(duration, bpm, start = 0) {
     throw Error('First beat must be inside the audio file.');
   }
   return Math.max(1, Math.ceil((available - .05) / loopLength(1, bpm)));
+}
+export function automaticLoopBeats(duration, bpm, start = 0) {
+  const available=duration-start;
+  if (!Number.isFinite(available) || available<=0 || !Number.isFinite(bpm) || bpm<=0 || !Number.isFinite(start) || start<0) throw Error('First beat must be inside the audio file.');
+  return Math.max(1,Math.ceil((available-.05)*bpm/60));
 }
 export const mod = (x, n) => ((x % n) + n) % n;
 export const trackBeats = (ms, bpm) => Math.round(ms * bpm / 60000 * 16) / 16;
@@ -53,10 +59,13 @@ export function clampVolume(key, n) { return Math.min(key === 'music' ? MAX_MUSI
 function stopNode(node, at) { try { node.stop(at); } catch { /* already stopped */ } }
 
 export class BackingAudio {
-  constructor({ context, status, volumes }) {
+  constructor({ context, status, volumes, normalize = normalizeMusic }) {
     this.context = context;
     this.report = status;
     this.volumes = volumes;
+    this.normalize = normalize;
+    this.resumePhase = null;
+    this.phaseOffset = 0;
     this.enabled = false;
     this.cache = new Map();
     this.failedTempos = new Set();
@@ -80,9 +89,13 @@ export class BackingAudio {
           limiter.knee.value = 0;
           limiter.ratio.value = 20;
           limiter.attack.value = .003;
-          limiter.release.value = .1;
+          limiter.release.value = .15;
           gain.connect(limiter);
-          limiter.connect(ctx.destination);
+          if (ctx.createWaveShaper) {
+            const peakGuard=ctx.createWaveShaper();
+            peakGuard.curve=Float32Array.from({length:2049},(_,i)=>softPeak(i/1024-1));
+            limiter.connect(peakGuard); peakGuard.connect(ctx.destination);
+          } else limiter.connect(ctx.destination);
         } else gain.connect(ctx.destination);
         return [key, gain];
       }));
@@ -113,6 +126,8 @@ export class BackingAudio {
     this.source = null;
     this.selection = null;
     this.totalBars = 0;
+    this.totalBeats = 0;
+    this.resumePhase = null; this.phaseOffset=0;
     this.buffer = null;
     this.cache.clear();
     this.failedTempos.clear();
@@ -145,8 +160,14 @@ export class BackingAudio {
         track.start = estimate.seconds;
         track.firstBeatMethod = 'auto';
       }
-      this.source = decoded;
-      this.configureRange(track, ctx);
+      // Preserve the previous first beat before decoding/editing; normalization
+      // is applied once to the complete recording, not separately per loop.
+      this.report('Balancing backing track volume…');
+      const normalized=this.normalize(decoded).buffer;
+      const migrated=migrateRange(track);
+      Object.assign(track,migrated);
+      this.source=applyCuts(ctx,normalized,track.cuts);
+      this.configureRange(track,ctx);
       this.resync();
       return true;
     } catch (error) {
@@ -156,25 +177,21 @@ export class BackingAudio {
   }
   // The full decoded file remains available to the editor even when an older
   // imported track used a cropped loop. Only the active range is rendered.
-  rangeInfo(track = this.track) {
-    if (!this.source) throw Error('Load an audio file first.');
-    const total = automaticLoopBars(this.source.duration, track.bpm, track.start);
-    const legacy = track.autoLoop !== true && !track.loopRange;
-    if (legacy && (!(Number.isInteger(track.bars) && track.bars > 0) ||
-        Math.round((track.start + loopLength(track.bars, track.bpm)) * this.source.sampleRate) > this.source.length + 4)) {
-      throw Error('The selected loop exceeds the audio file length.');
-    }
-    const selection = normalizeRange(track.loopRange || (legacy ? { start: 0, end: track.bars } : null), total);
-    const bars = selection.end - selection.start;
-    if (bars > 512 || loopLength(bars, track.bpm) > 480) throw Error('Choose a loop of at most 8 minutes (and 512 bars).');
-    return { total, selection, bars };
+  rangeInfo(track = this.track, source = this.source) {
+    if (!source) throw Error('Load an audio file first.');
+    const total = automaticLoopBeats(source.duration, track.bpm, track.start);
+    const migrated=migrateRange(track);
+    const selection=normalizeRange(migrated.loopRange,total);
+    const beats=selection.end-selection.start;
+    if (beats > 2048 || beats*60/track.bpm > 480) throw Error('Choose a loop of at most 8 minutes (and 512 bars).');
+    return {total, selection, beats, bars:beats/4};
   }
-  prepareRange(track, ctx = this.context()) {
-    const info = this.rangeInfo(track);
-    return { ...info, buffer: makeLoopBuffer(ctx, this.source, track.start, track.bpm, info.selection, !!track.file) };
+  prepareRange(track, ctx = this.context(), source = this.source) {
+    const info = this.rangeInfo(track,source);
+    return {...info, source, buffer: makeLoopBuffer(ctx, source, track.start, track.bpm, info.selection, !!track.file)};
   }
   configureRange(track, ctx = this.context(), prepared = this.prepareRange(track, ctx)) {
-    const { total, selection, bars, buffer } = prepared;
+    const { total, selection, beats, bars, buffer, source } = prepared;
     this.generation++;
     this.cache.clear();
     this.failedTempos.clear();
@@ -182,12 +199,15 @@ export class BackingAudio {
     this.worker?.terminate();
     this.worker = null;
     this.silence();
-    track.bars = bars;
+    this.resumePhase=null; this.phaseOffset=0;
+    Object.assign(track,migrateRange(track),{bars,beats});
     this.track = track;
-    this.totalBars = total;
+    this.source=source;
+    this.totalBeats=total;
+    this.totalBars=total/4;
     this.selection = selection;
     this.buffer = buffer;
-    this.report(track.name + ' · ' + track.bpm + ' BPM · ' + bars + ' bars');
+    this.report(track.name + ' · ' + track.bpm + ' BPM');
     return true;
   }
   prepare(bpm) {
@@ -235,8 +255,12 @@ export class BackingAudio {
     if (!this.enabled || !this.buffer) return;
     this.prepare(bpm);
     const buses = this.mixer(ctx);
-    const beats = this.track.bars * 4;
-    const target = mod(beat, beats);
+    const beats = this.track.beats || this.track.bars * 4;
+    if (this.resumePhase !== null) {
+      this.phaseOffset=this.resumePhase-beat;
+      this.resumePhase=null;
+    }
+    const target = mod(beat+this.phaseOffset, beats);
     const buffer = this.cache.get(bpm) || this.buffer;
     const rate = buffer.duration / (beats * 60 / bpm);
     const active = this.active;
@@ -287,5 +311,14 @@ export class BackingAudio {
     stopNode(active.node, at);
     this.active = null;
   }
-  stop() { this.lastClock = null; this.silence(); }
+  pause() {
+    if (this.active && this.track && this.selection && this.enabled) {
+      const active=this.active, beats=this.selection.end-this.selection.start;
+      const phase=mod(active.beat+Math.max(0,this.ctx.currentTime-active.when)*active.bpm/60,beats);
+      this.resumePhase=previousBarPhase(this.selection,phase);
+    }
+    this.lastClock=null; this.silence();
+  }
+  waitForCountIn() { this.lastClock=null; this.silence(); }
+  stop() { this.resumePhase=null; this.phaseOffset=0; this.lastClock = null; this.silence(); }
 }
