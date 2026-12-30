@@ -61,3 +61,55 @@
 .volume-dialog { width: min(390px, calc(100vw - 28px)); }
 .volume-dialog .backing-mixer { margin-top: 0; border-top: 0; padding-top: 4px; }
 .volume-dialog .backing-actions { margin-top: 15px; }
+
+/* Backing track loop editing: a single unobtrusive summary in the mixer,
+   with a spacious separate editor only when requested. */
+.backing-loop-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 7px 0 0; color: #53636b; font-size: 13px; }
+.backing-loop-row button { white-space: nowrap; flex-shrink: 0; }
+.backing-loop-dialog { width: min(840px, calc(100vw - 28px)); }
+.loop-track-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 7px; margin-bottom: 12px; }
+.loop-track-title strong { font-size: 16px; overflow-wrap: anywhere; }
+.loop-track-title span { color: #596970; font-size: 13px; }
+.loop-wave-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 6px; }
+.loop-wave-toolbar label { display: flex; align-items: center; gap: 6px; color: #53636b; font-size: 12px; }
+.backing-loop-dialog .loop-wave-toolbar select { width: 75px; padding: 4px 6px; }
+.loop-cursor { font-variant-numeric: tabular-nums; color: #36576a; font-weight: bold; font-size: 13px; }
+.loop-wave-scroll { overflow-x: auto; overflow-y: hidden; border: 1px solid #aebcc4; border-radius: 6px; background: #edf2f5; }
+.loop-wave-content { position: relative; width: 100%; height: 156px; touch-action: none; user-select: none; cursor: crosshair; }
+.loop-wave-content canvas { width: 100%; height: 156px; display: block; pointer-events: none; }
+.loop-selection { position: absolute; top: 23px; bottom: 0; background: #2b81ba38; border-top: 2px solid #2f719a; border-bottom: 2px solid #2f719a; box-sizing: border-box; cursor: grab; }
+.loop-selection:active { cursor: grabbing; }
+.loop-range-label { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); color: #1c5779; font-size: 10px; font-weight: bold; pointer-events: none; }
+.loop-handle { position: absolute; top: -2px; bottom: -2px; width: 10px; background: #2f719a; border: 1px solid #235c80; box-sizing: border-box; cursor: ew-resize; }
+.loop-handle::after { content: ''; position: absolute; left: 3px; top: 46%; width: 2px; height: 16px; border-left: 1px solid #fff9; border-right: 1px solid #fff9; }
+.loop-handle-start { left: 0; transform: translateX(-50%); border-radius: 3px 0 0 3px; }
+.loop-handle-end { right: 0; transform: translateX(50%); border-radius: 0 3px 3px 0; }
+.loop-playhead { position: absolute; z-index: 3; top: 20px; bottom: 0; width: 2px; background: #d65b34; pointer-events: none; }
+.loop-playhead::before { content: ''; position: absolute; top: 0; left: -3px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 6px solid #d65b34; }
+.loop-hint { color: #667780; font-size: 12px; margin: 7px 0 12px; }
+.loop-preview-controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.loop-preview-controls label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; margin-left: auto; }
+.loop-range-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid #d9e1e5; margin-top: 17px; padding-top: 14px; }
+.loop-range-heading strong { font-size: 14px; color: #254c64; }
+.loop-range-heading button { white-space: nowrap; }
+.loop-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 9px; }
+.loop-fields > div { display: grid; align-content: start; gap: 8px; }
+.loop-fields label, .loop-alignment-controls label { display: grid; gap: 4px; font-size: 12px; color: #53636b; }
+.loop-fields input, .loop-alignment-controls input { font-variant-numeric: tabular-nums; }
+.loop-bar-count { font-size: 13px; font-weight: bold; color: #254c64; align-self: center; }
+.loop-alignment { border-top: 1px solid #d9e1e5; margin-top: 14px; padding-top: 12px; }
+.loop-alignment summary { cursor: pointer; color: #4a6374; font-weight: bold; }
+.loop-alignment summary span { font-size: 12px; font-weight: normal; color: #78868d; }
+.loop-alignment-controls { display: flex; align-items: end; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+.loop-alignment-controls label { max-width: 130px; }
+.loop-alignment .backing-help { margin: 7px 0; }
+.backing-loop-dialog .backing-status { min-height: 0; margin-bottom: 8px; }
+@media (max-width: 530px) {
+  .backing-loop-dialog { padding: 14px; }
+  .loop-range-heading { align-items: start; }
+  .loop-range-heading strong { font-size: 12px; }
+  .loop-fields { gap: 7px; }
+  .loop-fields input { padding: 7px 4px !important; }
+  .loop-preview-controls label { margin-left: 0; }
+  .loop-preview-controls button { font-size: 12px; padding: 6px 8px; }
+}

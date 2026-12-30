@@ -1,4 +1,6 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, loopLength, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=3';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=4';
+import { createLoopEditor } from './backing_loop_editor.js?v=1';
+import { describeRange } from './backing_range.js?v=1';
 
 const DB = 'groovescribe.backingTracks.v1';
 function openDB() {
@@ -53,7 +55,7 @@ function mixerRow(channel, label, max = 100) {
 }
 const rhythmMixer = mixerRow('drums', 'Drums') + mixerRow('click', 'Metronome');
 
-export function installBackingTracks({ button, volumeButton, getTempo, scope = 'groove' }) {
+export function installBackingTracks({ button, volumeButton, getTempo, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {} }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key);
   const dialog = document.createElement('dialog');
@@ -64,6 +66,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     <label class="backing-enable"><input type="checkbox" id="backing-enable"> Enable music during practice</label>
     <label class="backing-field">Track <select id="backing-track"></select></label>
     <p class="backing-status" role="status" id="backing-status"></p>
+    <div class="backing-loop-row" id="backing-loop-row" hidden>
+      <span id="backing-loop-summary"></span><button type="button" id="backing-edit-loop" disabled>Edit loop</button>
+    </div>
     <div class="backing-mixer">
       ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
       ${rhythmMixer}
@@ -75,15 +80,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       <h3>My Backing Tracks</h3>
       <label>Audio file <input id="backing-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" required></label>
       <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
-      <div class="backing-import-grid">
-        <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
-        <label>First beat (seconds) <input id="backing-start" type="number" min="0" step="0.001" value="0" required></label>
-      </div>
-      <details id="backing-custom-loop">
-        <summary>Custom loop (optional)</summary>
-        <label>Loop length (bars) <input id="backing-bars" type="number" min="1" max="512" step="1" placeholder="Whole track"></label>
-      </details>
-      <p class="backing-help" id="backing-import-length"></p>
+      <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
       <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
       <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><button type="submit" id="backing-save">Save track</button>
     </form>`;
@@ -110,6 +107,35 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   let loadedId = '';
   let prepareTimer = null;
   let recoveredTracks = false;
+  const editor = createLoopEditor({ controller, onSave: async next => {
+    // Validate before writing; do not mutate the currently playing selection
+    // until the local database transaction succeeds.
+    const prepared = controller.prepareRange(next);
+    await requestDB('readwrite', 'put', next);
+    controller.configureRange(next, controller.context(), prepared);
+    imported = imported.map(t => t.id === next.id ? next : t);
+    tracks = [...BUILTIN_TRACKS, ...imported];
+    onLoopChanged();
+    controller.prepare(getTempo());
+    updateLoopInfo();
+  }});
+  function updateLoopInfo() {
+    const row = $('backing-loop-row'), edit = $('backing-edit-loop');
+    const chosen = imported.some(t => t.id === settings.track);
+    row.hidden = !chosen;
+    const ready = chosen && loadedId === settings.track && controller.track?.id === settings.track &&
+      !!controller.source && !!controller.selection;
+    edit.disabled = !ready;
+    $('backing-loop-summary').textContent = ready
+      ? (controller.selection.start === 0 && controller.selection.end === controller.totalBars
+        ? 'Whole track · ' + controller.totalBars + ' bars'
+        : describeRange(controller.selection))
+      : 'Loading track…';
+  }
+  $('backing-edit-loop').addEventListener('click', () => {
+    pausePractice();
+    if (!editor.open()) report('Wait for the audio file to finish loading.', true);
+  });
   // Preserve the original MIDI soundfont rendering; the two existing output
   // branches are routed through independent unity-gain buses.
   if (globalThis.MIDI?.WebAudio) {
@@ -124,6 +150,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     $('backing-delete').hidden = !imported.some(t => t.id === settings.track);
     enabled.disabled = !tracks.length;
     selector.disabled = !tracks.length;
+    updateLoopInfo();
   }
   function renderTracks() {
     tracks = [...BUILTIN_TRACKS, ...imported];
@@ -166,8 +193,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     loadedId = track.id;
     const task = controller.load(track);
     loading = task;
+    updateLoopInfo();
     return task.then(ok => {
-      if (loading === task) { loading = null; if (ok) controller.prepare(getTempo()); }
+      if (loading === task) { loading = null; if (ok) controller.prepare(getTempo()); updateLoopInfo(); }
       return ok;
     });
   }
@@ -195,7 +223,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   
   button.addEventListener('click', () => {
     dialog.showModal();
-    if (!controller.buffer && !loading) void recovered.then(() => loadSelected());
+    if ((!controller.buffer || loadedId !== settings.track) && !loading) void recovered.then(() => loadSelected());
   });
   volumeButton?.addEventListener('click', () => volumeDialog.showModal());
   for (const modal of [dialog, volumeDialog]) {
@@ -263,39 +291,29 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   fileInput.addEventListener('change', () => {
     if (fileInput.files[0]) nameInput.value = fileInput.files[0].name.replace(/\.[^.]+$/, '').slice(0, 80);
   });
-  function showLength() {
-    const bpm = Number($('backing-bpm').value), bars = Number($('backing-bars').value);
-    $('backing-import-length').textContent = !$('backing-bars').value
-      ? 'Whole track · loop length calculated automatically in 4/4.'
-      : bpm > 0 && bars > 0 ? 'Loop duration: ' + loopLength(bars, bpm).toFixed(2) + ' seconds.' : '';
-  }
-  form.addEventListener('input', showLength);
-  showLength();
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    const file = fileInput.files[0];
-    const bpm = Number($('backing-bpm').value), bars = Number($('backing-bars').value), start = Number($('backing-start').value);
-    const autoLoop = $('backing-bars').value === '';
-    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300) || (!autoLoop && !(bars >= 1 && bars <= 512 && Number.isInteger(bars))) || !(start >= 0)) return;
+    const file = fileInput.files[0], bpm = Number($('backing-bpm').value);
+    if (!file || !nameInput.value.trim() || !(bpm >= 20 && bpm <= 300)) return;
     importError('');
-    if (file.size > 100 * 1024 * 1024 || (!autoLoop && loopLength(bars, bpm) > 480)) {
-      importError('Choose a file under 100 MB and a loop of at most 8 minutes.'); return;
-    }
+    if (file.size > 100 * 1024 * 1024) { importError('Choose a file under 100 MB.'); return; }
     const saveButton = $('backing-save');
-    saveButton.disabled = true;
-    const track = { id: 'local-' + crypto.randomUUID(), name: nameInput.value.trim(), file, bpm, bars: autoLoop ? null : bars, start, autoLoop };
+    saveButton.disabled = true; $('backing-edit-loop').disabled = true;
+    selector.disabled = true; $('backing-delete').disabled = true; enabled.disabled = true;
+    const track = { id: 'local-' + crypto.randomUUID(), name: nameInput.value.trim(), file, bpm,
+      bars: null, start: null, autoLoop: true, loopRange: null };
     const previous = settings.track;
     try {
       if (!(await controller.load(track))) { importError(status.textContent); loadedId = ''; return; }
       await requestDB('readwrite', 'put', track);
       imported.push(track); settings.track = track.id; loadedId = track.id;
-      saveSettings(); renderTracks(); form.reset(); $('backing-custom-loop').open = false; form.hidden = true; showLength();
+      saveSettings(); renderTracks(); form.reset(); form.hidden = true;
       controller.prepare(getTempo());
       report('Saved in My Backing Tracks.');
     } catch (error) {
       importError('Could not save this track locally. ' + (error.message || ''));
       settings.track = previous; loadedId = '';
-    } finally { saveButton.disabled = false; if (loadedId === '') void loadSelected(true); }
+    } finally { saveButton.disabled = false; $('backing-delete').disabled = false; buttonState(); if (loadedId === '') void loadSelected(true); }
   });
   $('backing-delete').addEventListener('click', async () => {
     const track = imported.find(t => t.id === settings.track);
@@ -330,7 +348,9 @@ export function installGrooveBacking(writer) {
   document.getElementById('tempoAndProgress' + utils.grooveUtilsUniqueIndex)?.before(volumeButton);
   const { controller, prepareTempo } = installBackingTracks({
     volumeButton,
-    button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), scope: 'groove'
+    button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), scope: 'groove',
+    pausePractice: () => { if (utils.isPlaying()) utils.pauseMIDI_playback(); },
+    onLoopChanged: () => { clock.begin(true); controller.stop(); }
   });
   const clock = new GrooveBackingClock();
   clock.begin();

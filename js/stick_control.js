@@ -1,5 +1,5 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=4';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=5';
 import { ExerciseRecords } from './stick_control_records.js?v=1';
 import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=3';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
@@ -44,7 +44,8 @@ let frameId = null;
 let tempo = 80;
 const volumeButton = createVolumeButton('sc-volume');
 document.querySelector('.sc-tempo').before(volumeButton);
-const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, scope: 'stick' });
+const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, scope: 'stick',
+  pausePractice: () => { if (running || starting) pause(); } });
 let backingBeat = 0;
 
 let generation = 0;

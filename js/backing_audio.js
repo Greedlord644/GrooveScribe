@@ -1,3 +1,4 @@
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer } from './backing_range.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL } from './constants.js';
 
 // No bundled tracks until new material has been approved.
@@ -109,6 +110,9 @@ export class BackingAudio {
   clearTrack() {
     this.generation++;
     this.track = null;
+    this.source = null;
+    this.selection = null;
+    this.totalBars = 0;
     this.buffer = null;
     this.cache.clear();
     this.failedTempos.clear();
@@ -136,35 +140,55 @@ export class BackingAudio {
       });
       const decoded = await ctx.decodeAudioData(bytes);
       if (token !== this.generation) return false;
-      const start = Math.round(track.start * decoded.sampleRate);
-      const automatic = track.autoLoop === true;
-      const bars = automatic ? automaticLoopBars(decoded.duration, track.bpm, track.start) : track.bars;
-      if (!(Number.isInteger(bars) && bars >= 1 && bars <= 512) || loopLength(bars, track.bpm) > 480) {
-        throw Error('Choose a loop of at most 8 minutes (and 512 bars).');
+      if (!Number.isFinite(track.start)) {
+        const estimate = estimateFirstBeat(decoded);
+        track.start = estimate.seconds;
+        track.firstBeatMethod = 'auto';
       }
-      const length = Math.round(loopLength(bars, track.bpm) * decoded.sampleRate);
-      if (start < 0 || start >= decoded.length || (!automatic && start + length > decoded.length + 4)) {
-        throw Error('The selected loop exceeds the audio file length.');
-      }
-      track.bars = bars;
-      const buffer = ctx.createBuffer(Math.min(2, decoded.numberOfChannels), length, decoded.sampleRate);
-      for (let c = 0; c < buffer.numberOfChannels; c++) {
-        const dst = buffer.getChannelData(c);
-        dst.set(decoded.getChannelData(c).subarray(start, start + length));
-        if (track.file) {
-          const audibleLength = Math.min(length, decoded.length - start);
-          const fade = Math.min(Math.round(buffer.sampleRate * .004), audibleLength >> 1);
-          for (let j = 0; j < fade; j++) { const w = j / fade; dst[j] *= w; dst[audibleLength - 1 - j] *= w; }
-        }
-      }
-      this.buffer = buffer;
-      this.report(track.name + ' · ' + track.bpm + ' BPM · ' + track.bars + ' bars');
+      this.source = decoded;
+      this.configureRange(track, ctx);
       this.resync();
       return true;
     } catch (error) {
       if (token === this.generation) this.report(String(error.message || error), true);
       return false;
     }
+  }
+  // The full decoded file remains available to the editor even when an older
+  // imported track used a cropped loop. Only the active range is rendered.
+  rangeInfo(track = this.track) {
+    if (!this.source) throw Error('Load an audio file first.');
+    const total = automaticLoopBars(this.source.duration, track.bpm, track.start);
+    const legacy = track.autoLoop !== true && !track.loopRange;
+    if (legacy && (!(Number.isInteger(track.bars) && track.bars > 0) ||
+        Math.round((track.start + loopLength(track.bars, track.bpm)) * this.source.sampleRate) > this.source.length + 4)) {
+      throw Error('The selected loop exceeds the audio file length.');
+    }
+    const selection = normalizeRange(track.loopRange || (legacy ? { start: 0, end: track.bars } : null), total);
+    const bars = selection.end - selection.start;
+    if (bars > 512 || loopLength(bars, track.bpm) > 480) throw Error('Choose a loop of at most 8 minutes (and 512 bars).');
+    return { total, selection, bars };
+  }
+  prepareRange(track, ctx = this.context()) {
+    const info = this.rangeInfo(track);
+    return { ...info, buffer: makeLoopBuffer(ctx, this.source, track.start, track.bpm, info.selection, !!track.file) };
+  }
+  configureRange(track, ctx = this.context(), prepared = this.prepareRange(track, ctx)) {
+    const { total, selection, bars, buffer } = prepared;
+    this.generation++;
+    this.cache.clear();
+    this.failedTempos.clear();
+    this.pendingTempo = null;
+    this.worker?.terminate();
+    this.worker = null;
+    this.silence();
+    track.bars = bars;
+    this.track = track;
+    this.totalBars = total;
+    this.selection = selection;
+    this.buffer = buffer;
+    this.report(track.name + ' · ' + track.bpm + ' BPM · ' + bars + ' bars');
+    return true;
   }
   prepare(bpm) {
     if (!this.buffer || !this.track || !Number.isFinite(bpm) || bpm <= 0 ||
