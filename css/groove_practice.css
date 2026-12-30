@@ -82,8 +82,9 @@ body.ladder-page #GrooveWriter { min-width: 0; min-height: 100vh; }
 .ladder-page #logoTextUpperLeft,
 .ladder-page #groovesAnchor,
 .ladder-page #permutationAnchor,
-.ladder-page #helpAnchor,
-.ladder-page #RightHandContent > .nonPrintable { display: none !important; }
+.ladder-page #helpAnchor { display: none !important; }
+.ladder-page #RightHandContent > .nonPrintable { display: contents; }
+.ladder-page #RightHandContent > .nonPrintable > :not(#totalPlayTime):not(#timedPlayTime) { display: none !important; }
 .ladder-page #TopNav, .ladder-page #midiPlayer {
   left: 0; margin-left: 0; width: 100%; max-width: none;
 }
