@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { estimateTempo,tempoAnalysisSamples } from '../js/backing_tempo.js';
+import { estimateTempo,tempoAnalysisSamples,roundDetectedTempo } from '../js/backing_tempo.js';
 import { tempoDetectionMessage,detectAudioTempo,detectFileTempo } from '../js/backing_tempo_client.js';
 
 // Non-musical synthetic transient fixture. No recordings are distributed
@@ -14,6 +14,11 @@ function clickFixture(bpm,seconds=65,rate=12000){
   return samples;
 }
 describe('local BPM estimation',()=>{
+  it('rounds detected tempos within 0.10 BPM to whole numbers, preserving larger deviations',()=>{
+    for(const [measured,expected] of [[140.1,140],[139.9,140],[145.01,145],[139.89,139.89],[140.11,140.11],[103.15,103.15],[72.5,72.5]])expect(roundDetectedTempo(measured)).toBe(expected);
+    expect(tempoDetectionMessage({bpm:140,confidence:'high'})).toBe('Estimated 140 BPM.');
+    expect(tempoDetectionMessage({bpm:103.15,confidence:'high'})).toBe('Estimated 103.15 BPM.');
+  });
   it('finds fractional BPM without rounding the song to an integer',()=>{
     const result=estimateTempo(clickFixture(103.15),12000);
     expect(result.bpm).toBeCloseTo(103.15,2);

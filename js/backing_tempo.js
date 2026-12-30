@@ -112,6 +112,14 @@ function precisePeak(spec,bpm,h){
   const delta=den?Math.max(-.5,Math.min(.5,.5*(a-c)/den)):0;
   return {bpm:(j+delta)*spec.frequencyStep*60/h,strength:b};
 }
+// Prefer a whole BPM within a tenth, but retain larger measured differences
+// (e.g. 103.15 BPM) to avoid accumulating timing drift on long tracks.
+export function roundDetectedTempo(value){
+  if(!Number.isFinite(value))return null;
+  const hundredths=Math.max(2000,Math.min(30000,Math.round(value*100)));
+  const integer=Math.round(hundredths/100);
+  return Math.abs(hundredths-integer*100)<=10?integer:hundredths/100;
+}
 export function estimateTempo(samples,sampleRate){
   if(!(sampleRate>=4000)||samples.length/sampleRate<6)return {bpm:null,confidence:'none'};
   let energy=0;for(let i=0;i<samples.length;i+=Math.max(1,Math.floor(sampleRate/1000)))energy+=samples[i]*samples[i];
@@ -143,7 +151,7 @@ export function estimateTempo(samples,sampleRate){
     const good=peaks.filter(p=>Math.abs(p.bpm-median)<=.055);
     if(good.length>=2)refined=good.reduce((s,p)=>s+p.bpm*p.strength,0)/good.reduce((s,p)=>s+p.strength,0);
   }
-  const bpm=Math.max(20,Math.min(300,Math.round(refined*100)/100));
+  const bpm=roundDetectedTempo(refined);
   const confidence=best>.16&&samples.length/sampleRate>=20?'high':'low';
   return {bpm,confidence};
 }

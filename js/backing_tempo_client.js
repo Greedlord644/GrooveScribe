@@ -1,4 +1,4 @@
-import { tempoAnalysisSamples } from './backing_tempo.js?v=1';
+import { tempoAnalysisSamples } from './backing_tempo.js?v=2';
 
 const cancelled=()=>new DOMException('Tempo detection cancelled.','AbortError');
 function check(signal){if(signal?.aborted)throw cancelled();}
@@ -8,7 +8,7 @@ export async function detectAudioTempo(buffer,signal){
   check(signal);
   return new Promise((resolve,reject)=>{
     let worker;
-    try{worker=new Worker(new URL('./backing_tempo_worker.js?v=1',import.meta.url),{type:'module'});}
+    try{worker=new Worker(new URL('./backing_tempo_worker.js?v=2',import.meta.url),{type:'module'});}
     catch(error){reject(error);return;}
     let timer,settled=false;
     function finish(error,value){
@@ -38,5 +38,5 @@ export async function detectFileTempo(file,signal){
 }
 export function tempoDetectionMessage(result){
   if(!Number.isFinite(result?.bpm))return 'No reliable tempo detected. Enter BPM manually.';
-  return 'Estimated '+result.bpm.toFixed(2)+' BPM'+(result.confidence==='low'?' · verify the beat (half/double tempo possible).':'.');
+  return 'Estimated '+(Number.isInteger(result.bpm)?String(result.bpm):result.bpm.toFixed(2))+' BPM'+(result.confidence==='low'?' · verify the beat (half/double tempo possible).':'.');
 }
