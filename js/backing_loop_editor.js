@@ -7,6 +7,16 @@ import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, cons
 const secs = n => Number(n).toFixed(3);
 const timeText = n => Math.floor(n / 60) + ':' + (n % 60).toFixed(2).padStart(5, '0');
 
+// At 16× and above every quarter-note label must fit, including on long tracks.
+export function beatGridLayout(zoom, timeline, bpm, total, fullWidth=0) {
+  const font=Math.min(15,Math.max(10,10+Math.log2(zoom)));
+  const labelLength=String(Math.floor(total/4)+1).length+2;
+  const minSpacing=Math.ceil(font*.7*labelLength+8);
+  const minWidth=zoom>=16?Math.ceil(timeline/beatSeconds(bpm)*minSpacing):0;
+  const spacing=beatSeconds(bpm)/timeline*Math.max(fullWidth,minWidth);
+  return {font,minWidth,showAllBeats:zoom>=16||spacing>=font*3};
+}
+
 export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   const dialog = document.createElement('dialog');
   dialog.className = 'backing-dialog backing-loop-dialog';
@@ -43,6 +53,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       <p class="backing-help" data-loop="alignment-help">Click the waveform at the first downbeat, then set the first beat at the cursor. This shifts the grid without modifying your audio. Verify with the preview metronome.</p>
     </details>
     <div class="loop-preview-controls">
+      <button type="button" data-loop="play-start">↤ Play from start</button>
       <button type="button" data-loop="play">▶ Play from cursor</button>
       <label><input type="checkbox" data-loop="click"> Preview metronome</label>
     </div>
@@ -90,6 +101,12 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       }
     }
   }
+  function updateWaveWidth() {
+    const zoom=Number(el('zoom').value);
+    const {minWidth}=beatGridLayout(zoom,timeline,bpm,total);
+    wave.style.width=(zoom*100)+'%';
+    wave.style.minWidth=minWidth?minWidth+'px':'';
+  }
   function drawWave() {
     if(!source||!dialog.open)return;
     const fullWidth=Math.max(1,wave.getBoundingClientRect().width);
@@ -117,8 +134,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       }
     }
     const spacing=beatSeconds(bpm)/timeline*fullWidth;
-    const font=Math.min(15,Math.max(10,10+Math.log2(Number(el('zoom').value))));
-    const beatLabels=spacing>=font*3;
+    const {font,showAllBeats:beatLabels}=beatGridLayout(Number(el('zoom').value),timeline,bpm,total,fullWidth);
     const barStride=Math.max(1,Math.ceil(43/(spacing*4)));
     ctx.font=font+'px Arial, sans-serif';
     const first=Math.max(0,Math.floor((offset/fullWidth*timeline-firstBeat)/beatSeconds(bpm)));
@@ -169,7 +185,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     if(total<4&&snapStep()===4)el('snap').value='1';
     if(!wasWhole&&snapStep()>0)range=normalizeSnapped(range,total,snapStep());
     timeline = Math.max(source.duration, beatTime(total));
-    drawWave(); renderRange();
+    updateWaveWidth(); drawWave(); renderRange();
   }
   function setRange(next, keepPreview = false) {
     const normalized = snapStep()===0 ? normalizeFree(next,total) : normalizeRange(next,total);
@@ -342,13 +358,20 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   firstField.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();firstField.blur();}});
   el('zoom').addEventListener('change', () => {
     const center = cursor / timeline;
-    wave.style.width = (Number(el('zoom').value) * 100) + '%';
+    updateWaveWidth();
     scroll.scrollLeft = center * wave.clientWidth - scroll.clientWidth / 2;
     drawWave(); renderRange(); focusEditor(); lastClick=null;
   });
   el('snap').addEventListener('change',()=>{if(snapStep()>0&&!(range.start===0&&range.end===total))setRange(normalizeSnapped(range,total,snapStep()));else renderRange();focusEditor();lastClick=null;});
   el('whole').addEventListener('click', () => {setRange({start:0,end:total});focusEditor();});
   el('play').addEventListener('click', () => void startPreview());
+  el('play-start').addEventListener('click', () => {
+    stopPreview(false);
+    scroll.scrollLeft=0;
+    updateCursor(0,true);
+    lastClick=null;focusEditor();
+    void startPreview();
+  });
   el('click').addEventListener('change', () => {
     if (el('click').checked) resetClickSchedule();
     else { for (const n of clickNodes) { try { n.stop(); } catch {} } clickNodes.clear(); }

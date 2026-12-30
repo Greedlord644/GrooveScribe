@@ -1,12 +1,34 @@
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=10';
-import { createLoopEditor } from './backing_loop_editor.js?v=5';
+import { createLoopEditor } from './backing_loop_editor.js?v=6';
 import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=5';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
 
 import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';
 
 const GROUPS_KEY='groovescribe.backingTrackGroups.v1';
+const NEW_IMPORT_GROUP='__new__';
+// Resolve the choice before decoding, but only persist membership after a successful track save.
+export function resolveImportGroup(groups, selected, newName='') {
+  if(!selected)return null;
+  if(selected!==NEW_IMPORT_GROUP){
+    if(!groups.some(g=>g.id===selected))throw Error('Choose an existing group.');
+    return {id:selected};
+  }
+  const name=newName.trim().slice(0,100);
+  if(!name)throw Error('Enter a group name.');
+  if(groups.some(g=>g.name.toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error('That group name already exists. Choose it from the list.');
+  return {name};
+}
+export function assignImportedTrackGroup(groups, choice, trackId, newId) {
+  if(!choice)return groups;
+  if(choice.id){
+    if(!groups.some(g=>g.id===choice.id))throw Error('The selected group no longer exists.');
+    return addToGroup(groups,choice.id,trackId);
+  }
+  const existing=groups.find(g=>g.name.toLocaleLowerCase()===choice.name.toLocaleLowerCase());
+  return existing?addToGroup(groups,existing.id,trackId):[...groups,{id:newId,name:choice.name,members:[trackId]}];
+}
 export function normalizeTrackGroups(raw) {
   return (Array.isArray(raw)?raw:[]).filter(g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&Array.isArray(g.members)).map(g=>({...g,members:[...new Set(g.members.filter(id=>typeof id==='string'))]}));
 }
@@ -122,6 +144,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       <label>Audio file <input id="backing-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" required></label>
       <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
       <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
+      <label>Group <select id="backing-import-group"><option value="">No group</option><option value="__new__">+ New group</option></select></label>
+      <label id="backing-import-new-group-row" hidden>New group name <input id="backing-import-new-group" type="text" maxlength="100"></label>
       <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
       <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><div class="backing-actions"><button type="submit" id="backing-edit-import">Edit before saving</button><button type="submit" id="backing-save">Save track</button></div>
     </form>
@@ -165,7 +189,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   let loadedId = '';
   let prepareTimer = null;
   let recoveredTracks = false;
-  let importDraft=null, importing=false, applying=false;
+  let importDraft=null, pendingImportGroup=null, importing=false, applying=false;
   let mixerReady=false;
   function applyTrackVolume(){
     controller.setVolume('music',selectedMusicVolume(settings));
@@ -197,12 +221,19 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     buttonState();
   }
   function finishImport(){
-    importDraft=null;form.reset();form.hidden=true;importBusy(false);
+    let groupError=false;
+    if(pendingImportGroup){
+      try{
+        const next=assignImportedTrackGroup(readGroups(),pendingImportGroup,controller.track.id,crypto.randomUUID());
+        groupError=!saveGroups(next);
+      }catch{groupError=true;}
+    }
+    importDraft=null;pendingImportGroup=null;form.reset();form.hidden=true;renderImportGroups();importBusy(false);
     applySelectedTrackTempo(controller.track,setPracticeTempo);
-    report('Saved in My Backing Tracks.');
+    report(groupError?'Track saved, but could not add it to the group. Use Groups to add it.':'Saved in My Backing Tracks.',groupError);
   }
   function cancelImport(){
-    importDraft=null;loadedId='';controller.clearTrack();
+    importDraft=null;pendingImportGroup=null;loadedId='';controller.clearTrack();
     importBusy(false); applyTrackVolume();
     if(settings.track)void loadSelected(true);
     else report('No backing tracks. Import an audio file to get started.');
@@ -361,7 +392,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     })().catch(e=>report('Could not load linked loop: '+e.message,true));
   });
   button.addEventListener('click', () => {
-    groups=readGroups();renderTracks();
+    groups=readGroups();renderTracks();renderImportGroups();
     dialog.showModal();
     if ((!controller.buffer || loadedId !== settings.track) && !loading) void recovered.then(() => loadSelected());
   });
@@ -435,7 +466,24 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   mixerReady=true;
   for (const channel of Object.keys(settings.volumes)) syncVolume(channel);
   const form = $('backing-import'), fileInput = $('backing-file'), nameInput = $('backing-name');
-  $('backing-import-toggle').addEventListener('click', () => { form.hidden = !form.hidden; });
+  function syncImportGroupName(){
+    const isNew=$('backing-import-group').value===NEW_IMPORT_GROUP;
+    $('backing-import-new-group-row').hidden=!isNew;
+    $('backing-import-new-group').required=isNew;
+  }
+  function renderImportGroups(){
+    const picker=$('backing-import-group'),selected=picker.value;
+    picker.replaceChildren(new Option('No group',''));
+    for(const group of groups)picker.add(new Option(group.name,group.id));
+    picker.add(new Option('+ New group',NEW_IMPORT_GROUP));
+    picker.value=[...picker.options].some(o=>o.value===selected)?selected:'';
+    syncImportGroupName();
+  }
+  $('backing-import-group').addEventListener('change',syncImportGroupName);
+  $('backing-import-toggle').addEventListener('click', () => {
+    form.hidden = !form.hidden;
+    if(!form.hidden)renderImportGroups();
+  });
   fileInput.addEventListener('change', () => {
     if (fileInput.files[0]) nameInput.value = fileInput.files[0].name.replace(/\.[^.]+$/, '').slice(0, 80);
   });
@@ -446,6 +494,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     if(!file||!nameInput.value.trim()||!(bpm>=20&&bpm<=300))return;
     importError('');
     if(file.size>100*1024*1024){importError('Choose a file under 100 MB.');return;}
+    try{
+      pendingImportGroup=resolveImportGroup(groups,$('backing-import-group').value,$('backing-import-new-group').value);
+    }catch(error){importError(error.message);return;}
     const editFirst=e.submitter?.id==='backing-edit-import';
     pausePractice();importBusy(true);loadedId='';
     const track={id:'local-'+crypto.randomUUID(),name:nameInput.value.trim(),file,bpm,
@@ -462,8 +513,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     }catch(error){importError('Could not import track: '+error.message);cancelImport();}
   });
   function saveGroups(next,message){
-    try{localStorage.setItem(GROUPS_KEY,JSON.stringify(next));groups=next;renderTracks();if(message)report(message);}
-    catch{report('Could not save groups.',true);renderGroups();}
+    try{localStorage.setItem(GROUPS_KEY,JSON.stringify(next));groups=next;renderTracks();renderImportGroups();if(message)report(message);return true;}
+    catch{report('Could not save groups.',true);renderGroups();return false;}
   }
   function groupName(name,except){
     const value=name?.trim().slice(0,100);

@@ -276,8 +276,44 @@ describe('preview from cursor',()=>{
   });
 });
 
-import { normalizeTrackGroups,trackGroupsForPicker } from '../js/backing_ui.js';
+import { normalizeTrackGroups,trackGroupsForPicker,resolveImportGroup,assignImportedTrackGroup } from '../js/backing_ui.js';
+import { beatGridLayout } from '../js/backing_loop_editor.js';
+describe('waveform zoom grid',()=>{
+  it('shows every quarter note at 16× or higher, even on very long tracks',()=>{
+    for(const zoom of [16,32,64,128,256]){
+      const layout=beatGridLayout(zoom,600,180,1800,800*zoom);
+      expect(layout.showAllBeats).toBe(true);
+      expect(layout.minWidth/1800).toBeGreaterThan(layout.font*3);
+    }
+    const fit=beatGridLayout(8,600,180,1800,6400);
+    expect(fit.showAllBeats).toBe(false);
+    expect(fit.minWidth).toBe(0);
+    expect(beatGridLayout(16,60,120,120,12800).showAllBeats).toBe(true);
+  });
+  it('can play from the true audio start before an aligned first beat and then repeat the chosen loop',()=>{
+    const firstBeat=.15,bpm=120,from=boundarySeconds(8,firstBeat,bpm),end=boundarySeconds(16,firstBeat,bpm);
+    const plan=previewPlan(0,from,end,30);
+    expect(previewPositionAt(plan,0)).toBe(0);
+    expect(previewPositionAt(plan,from)).toBeCloseTo(from);
+    expect(previewPositionAt(plan,end)).toBeCloseTo(from);
+    expect(nextPreviewClick(plan,0,firstBeat,bpm,{start:8,end:16}).elapsed).toBeCloseTo(firstBeat);
+  });
+});
 describe('backing track groups',()=>{
+  it('can select or create a group at import without changing groups before a successful save',()=>{
+    const groups=[{id:'one',name:'Band',members:['a']}];
+    const existing=resolveImportGroup(groups,'one');
+    const fresh=resolveImportGroup(groups,'__new__','  Practice  ');
+    expect(existing).toEqual({id:'one'});
+    expect(fresh).toEqual({name:'Practice'});
+    expect(assignImportedTrackGroup(groups,existing,'b','new')).toEqual([{id:'one',name:'Band',members:['a','b']}]);
+    expect(assignImportedTrackGroup(groups,fresh,'b','new')).toEqual([...groups,{id:'new',name:'Practice',members:['b']}]);
+    expect(assignImportedTrackGroup(groups,resolveImportGroup(groups,''),'b','new')).toBe(groups);
+    expect(groups).toEqual([{id:'one',name:'Band',members:['a']}]);
+    expect(()=>resolveImportGroup(groups,'__new__','')).toThrow();
+    expect(()=>resolveImportGroup(groups,'__new__','band')).toThrow();
+    expect(()=>resolveImportGroup(groups,'missing')).toThrow();
+  });
   it('preserves multiple memberships, existing IDs and ungrouped tracks',()=>{
     const tracks=[{id:'a',name:'A'},{id:'b',name:'B'},{id:'c',name:'C'}];
     const groups=normalizeTrackGroups([{id:'1',name:'Band',members:['a','a','b']},{id:'2',name:'Warmup',members:['a','missing']}]);
