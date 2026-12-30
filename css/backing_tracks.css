@@ -132,3 +132,19 @@
   .loop-preset-fields {grid-template-columns:1fr;}
   .loop-fields select {padding:7px 4px!important;}
 }
+
+/* Track operations live right next to the picker. */
+.backing-track-actions{margin-top:8px;gap:6px;}
+.backing-track-actions button{font-size:12px;padding:6px 9px;}
+#backing-delete{color:#98352e;border-color:#cdb4b1;}
+.backing-groups{border:1px solid #d5dfe5;border-radius:6px;padding:10px;margin:10px 0;}
+.backing-group-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
+.backing-group-heading strong{min-width:0;overflow-wrap:anywhere;}
+.backing-group-heading button,.backing-group-row button{font-size:12px;padding:4px 7px;white-space:nowrap;}
+.backing-group-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #e6e9eb;}
+.backing-group-row label{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-wrap:anywhere;}
+.backing-bottom-actions{margin-top:12px;}
+#exercisesAnchor{background:transparent;font:inherit;}
+#exercisesContextMenu{position:fixed;left:0;top:0;width:190px;}
+#exercisesContextMenu li{padding:0;}
+#exercisesContextMenu li a,#exercisesContextMenu li button{display:block;width:100%;box-sizing:border-box;text-align:left;background:none;border:0;color:inherit;padding:10px;font:inherit;cursor:pointer;text-decoration:none;}

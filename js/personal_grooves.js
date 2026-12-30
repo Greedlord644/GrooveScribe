@@ -294,6 +294,7 @@ export function installPersonalGrooves(writer, builtIns) {
       loadedId = null; input.value = ''; close();
     }
   });
+  window.addEventListener('gs:exercise-loaded',()=>{loadedId=null;input.value='';});
   const originalOpen = writer.groovesAnchorClick;
   writer.groovesAnchorClick = function(event) {
     if (writer.myGrooveUtils.visible_context_menu === menu) { close(); return; }

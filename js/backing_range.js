@@ -6,36 +6,69 @@ export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 export const boundarySeconds = (beat, firstBeat, bpm) => firstBeat + beat * beatSeconds(bpm);
 export const snapBeat = (seconds, firstBeat, bpm, total) =>
   clamp(Math.round((seconds - firstBeat) / beatSeconds(bpm)), 0, total);
-// Snap range edits on the musical grid, independent of pixel zoom. The
-// actual final boundary remains reachable when the track ends mid-bar.
+// A Bar snap has exactly one legal boundary per measure. A partial final
+// bar is only selectable using Quarter note or the explicit Whole track action.
+const gridEnd = (total, step) => Math.floor(total / step) * step;
 export function snapGridBeat(beat, total, step = 4) {
-  const b = clamp(beat, 0, total);
-  const grid = clamp(Math.round(b / step) * step, 0, Math.floor(total / step) * step);
-  return Math.abs(total - b) < Math.abs(grid - b) ? total : grid;
+  return clamp(Math.round(beat / step) * step, 0, gridEnd(total, step));
+}
+export function normalizeSnapped(range, total, step = 4) {
+  const max = gridEnd(total, step);
+  if (max < step) return normalizeRange(range, total);
+  const start = Math.min(snapGridBeat(range.start,total,step),max-step);
+  const end = clamp(snapGridBeat(range.end,total,step),start+step,max);
+  return {start,end};
 }
 export function resizeSnapped(range, side, beat, total, step = 4) {
-  const grid = snapGridBeat(beat, total, step);
-  if (side === 'start') {
-    const max = Math.floor((range.end - 1) / step) * step;
-    return {start: Math.min(grid, max), end: range.end};
-  }
-  const min = (Math.floor(range.start / step) + 1) * step;
-  return {start: range.start, end: Math.min(total, Math.max(grid, min))};
+  const current = normalizeSnapped(range,total,step);
+  if (gridEnd(total,step)<step) return resizeRange(current,side,beat,total);
+  const grid = snapGridBeat(beat,total,step);
+  return side==='start'
+    ? {start:Math.min(grid,current.end-step),end:current.end}
+    : {start:current.start,end:Math.max(grid,current.start+step)};
 }
 export function moveSnapped(range, beat, total, step = 4) {
-  const size = range.end - range.start;
-  const max = Math.floor((total - size) / step) * step;
-  const start = clamp(Math.round(beat / step) * step, 0, max);
-  return {start, end: start + size};
+  const current = normalizeSnapped(range,total,step), size=current.end-current.start;
+  const start=clamp(snapGridBeat(beat,total,step),0,gridEnd(total,step)-size);
+  return {start,end:start+size};
 }
 export function nearestBoundary(range, beat) {
   return Math.abs(beat - range.start) <= Math.abs(beat - range.end) ? 'start' : 'end';
 }
 export function selectSnapped(a, b, total, step = 4) {
-  const start = Math.min(a,b), end = Math.max(a,b);
-  if (end > start) return {start,end};
-  if (start === total) return {start: Math.floor((total - 1) / step) * step, end: total};
-  return {start, end: Math.min(total, start + step)};
+  return normalizeSnapped({start:Math.min(a,b),end:Math.max(a,b)},total,step);
+}
+
+// The one-shot prelude plays from the cursor to the loop (or to EOF when
+// the cursor is beyond it). Then the separate loop source repeats on-grid.
+export function previewPlan(cursor, from, end, duration, length=end-from) {
+  const initialStart=clamp(cursor,0,duration);
+  const leadDuration=initialStart<from ? from-initialStart
+    : initialStart>=end ? Math.max(0,duration-initialStart) : 0;
+  const loopOffset=initialStart>=from && initialStart<end && initialStart<duration
+    ? clamp(initialStart-from,0,Math.max(0,length-1e-7)) : 0;
+  return {initialStart,leadDuration,from,length,loopOffset};
+}
+export function previewPositionAt(p,elapsed) {
+  const t=Math.max(0,elapsed);
+  return t<p.leadDuration ? p.initialStart+t
+    : p.from+(p.loopOffset+t-p.leadDuration)%p.length;
+}
+// Return the next click on the absolute track's quarter-note grid. Reset
+// the musical phase at the transition into the loop and at every repeat.
+export function nextPreviewClick(p, elapsed, firstBeat, bpm, range) {
+  const interval=beatSeconds(bpm),t=Math.max(0,elapsed);
+  if(t<p.leadDuration){
+    const beat=Math.max(0,Math.ceil((p.initialStart+t-firstBeat)/interval-1e-7));
+    const at=firstBeat+beat*interval-p.initialStart;
+    if(at<p.leadDuration-1e-7)return {elapsed:at,beat};
+  }
+  const pos=p.loopOffset+Math.max(0,t-p.leadDuration), cycles=Math.floor(pos/p.length);
+  const phase=pos-cycles*p.length;
+  const beats=range.end-range.start;
+  const within=Math.min(beats,Math.max(0,Math.ceil(phase/interval-1e-7)));
+  if(within===beats)return {elapsed:p.leadDuration+(cycles+1)*p.length-p.loopOffset,beat:range.start};
+  return {elapsed:p.leadDuration+cycles*p.length+within*interval-p.loopOffset,beat:range.start+within};
 }
 export function beatLabel(beat) {
   const b = Math.floor(Math.max(0,beat));

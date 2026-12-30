@@ -8,12 +8,13 @@
 // re-exposes the public API on window for the inline HTML onclick handlers, and
 // builds the same dynamic DOM into placeholder containers after parse.
 
-import { GrooveWriter } from './groove_writer.js?v=8';
-import { GrooveUtils } from './groove_utils.js?v=6';
+import { GrooveWriter } from './groove_writer.js?v=9';
+import { GrooveUtils } from './groove_utils.js?v=7';
 import { grooves } from './grooves.js';
 import { installGroovePractice } from './groove_practice.js?v=2';
-import { installGrooveBacking } from './backing_ui.js?v=7';
-import { installPersonalGrooves } from './personal_grooves.js?v=5';
+import { installGrooveBacking } from './backing_ui.js?v=8';
+import { installExercises } from './exercises.js?v=1';
+import { installPersonalGrooves } from './personal_grooves.js?v=6';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.
@@ -98,13 +99,7 @@ for (let m = 1; m <= myGrooveWriter.numberOfMeasures(); m++) {
 fillContainer('measureContainer', gridHTML);
 
 installPersonalGrooves(myGrooveWriter, grooves);
-document.getElementById('stickControlAnchor')?.addEventListener('click', () => {
-  try {
-    sessionStorage.setItem('groovescribe.returnQuery.v1', window.location.search);
-  } catch (error) {
-    // The practice page can still return to the editor without storage.
-  }
-});
+installExercises(myGrooveWriter);
 
 // Initialize the notes/player once the page has fully loaded (matches the
 // original window.onload handler).

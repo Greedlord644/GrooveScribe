@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { snapGridBeat, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { snapGridBeat, normalizeSnapped, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -172,15 +172,16 @@ describe('music leveling and groove links',()=>{
 });
 
 describe('loop editor snapping',()=>{
-  it('snaps to downbeats or quarters, independent of zoom, including the final partial bar',()=>{
+  it('snaps to downbeats or quarters, independent of zoom, excluding incomplete bars in Bar mode',()=>{
     for(const width of [400,800,4000,25600]){
       const raw=(13.1/100*width)/width*100;
       expect(snapGridBeat(raw,100,4)).toBe(12);
       expect(snapGridBeat(raw,100,1)).toBe(13);
     }
-    expect(snapGridBeat(18.9,19,4)).toBe(19);
+    expect(snapGridBeat(18.9,19,4)).toBe(16);
+    expect(snapGridBeat(18.9,19,1)).toBe(19);
     expect(selectSnapped(12,12,100,4)).toEqual({start:12,end:16});
-    expect(selectSnapped(19,19,19,4)).toEqual({start:16,end:19});
+    expect(selectSnapped(19,19,19,4)).toEqual({start:12,end:16});
   });
   it('keeps snapped handles separated and moves a loop without changing its duration',()=>{
     expect(resizeSnapped({start:8,end:16},'start',15.8,100,4)).toEqual({start:12,end:16});
@@ -188,6 +189,18 @@ describe('loop editor snapping',()=>{
     expect(resizeSnapped({start:8,end:16},'end',10.2,100,1)).toEqual({start:8,end:10});
     expect(moveSnapped({start:8,end:16},22.1,100,4)).toEqual({start:24,end:32});
     expect(moveSnapped({start:8,end:16},99,100,4)).toEqual({start:92,end:100});
+  });
+  it('normalizes both ends when dragging or resizing an earlier quarter-note or partial whole-track selection',()=>{
+    for(const range of [{start:1,end:19},{start:7,end:14},{start:0,end:19}]){
+      for(const point of [-2,1.3,5.7,16.9,40]){
+        for(const next of [normalizeSnapped(range,19,4),resizeSnapped(range,'start',point,19,4),resizeSnapped(range,'end',point,19,4),moveSnapped(range,point,19,4)]){
+          expect(next.start%4).toBe(0);
+          expect(next.end%4).toBe(0);
+          expect(next.end-next.start).toBeGreaterThan(0);
+          expect(next.end).toBeLessThan(20);
+        }
+      }
+    }
   });
   it('moves the boundary closest to each double-click, including outside the loop',()=>{
     const r={start:16,end:32};
@@ -220,5 +233,52 @@ describe('per-track music volume',()=>{
     expect(selectedMusicVolume(restored)).toBe(1.3);
     expect(restored.volumes.drums).toBe(.4);
     expect(restored.volumes.click).toBe(.8);
+  });
+});
+
+describe('preview from cursor',()=>{
+  it('plays the music preceding the loop before repeating it',()=>{
+    const p=previewPlan(2,8,12,30);
+    expect(p.leadDuration).toBe(6);
+    expect(previewPositionAt(p,0)).toBe(2);
+    expect(previewPositionAt(p,5.5)).toBe(7.5);
+    expect(previewPositionAt(p,6)).toBe(8);
+    expect(previewPositionAt(p,10.5)).toBe(8.5);
+  });
+  it('resumes inside the loop and plays to track end if after it',()=>{
+    let p=previewPlan(10,8,12,30);
+    expect(previewPositionAt(p,0)).toBe(10);
+    expect(previewPositionAt(p,2)).toBe(8);
+    p=previewPlan(26,8,12,30);
+    expect(previewPositionAt(p,0)).toBe(26);
+    expect(previewPositionAt(p,3.5)).toBe(29.5);
+    expect(previewPositionAt(p,4)).toBe(8);
+    expect(previewPositionAt(p,8)).toBe(8);
+  });
+  it('aligns preview metronome before, within and after the loop including each wrap',()=>{
+    const range={start:16,end:24},p=previewPlan(2.2,8,12,30);
+    let next=nextPreviewClick(p,0,0,120,range);
+    expect(next.elapsed).toBeCloseTo(.3);expect(next.beat).toBe(5);
+    next=nextPreviewClick(p,5.7,0,120,range);
+    expect(next.elapsed).toBeCloseTo(5.8);expect(next.beat).toBe(16);
+    next=nextPreviewClick(p,9.7,0,120,range);
+    expect(next.elapsed).toBeCloseTo(9.8);expect(next.beat).toBe(16);
+    const q=previewPlan(29.8,8,12,30);
+    next=nextPreviewClick(q,0,0,120,range);
+    expect(next.elapsed).toBeCloseTo(.2);expect(next.beat).toBe(16);
+    const r=previewPlan(9.2,8,12,30);
+    next=nextPreviewClick(r,0,0,120,range);
+    expect(next.elapsed).toBeCloseTo(.3);expect(next.beat).toBe(19);
+  });
+});
+
+import { normalizeTrackGroups,trackGroupsForPicker } from '../js/backing_ui.js';
+describe('backing track groups',()=>{
+  it('preserves multiple memberships, existing IDs and ungrouped tracks',()=>{
+    const tracks=[{id:'a',name:'A'},{id:'b',name:'B'},{id:'c',name:'C'}];
+    const groups=normalizeTrackGroups([{id:'1',name:'Band',members:['a','a','b']},{id:'2',name:'Warmup',members:['a','missing']}]);
+    expect(trackGroupsForPicker(groups,tracks)).toEqual([['Band',[tracks[0],tracks[1]]],['Warmup',[tracks[0]]],['Ungrouped tracks',[tracks[2]]]]);
+    expect(trackGroupsForPicker(groups,[{...tracks[0],name:'Renamed'},tracks[1],tracks[2]])[1][1][0].name).toBe('Renamed');
+    expect(trackGroupsForPicker([],tracks)).toEqual([['My Backing Tracks',tracks]]);
   });
 });

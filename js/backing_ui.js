@@ -1,7 +1,23 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=6';
-import { createLoopEditor } from './backing_loop_editor.js?v=3';
-import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=3';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=7';
+import { createLoopEditor } from './backing_loop_editor.js?v=4';
+import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=4';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
+
+import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';
+
+const GROUPS_KEY='groovescribe.backingTrackGroups.v1';
+export function normalizeTrackGroups(raw) {
+  return (Array.isArray(raw)?raw:[]).filter(g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&Array.isArray(g.members)).map(g=>({...g,members:[...new Set(g.members.filter(id=>typeof id==='string'))]}));
+}
+function readGroups(){try{return normalizeTrackGroups(JSON.parse(localStorage.getItem(GROUPS_KEY)||'[]'));}catch{return [];}}
+export function trackGroupsForPicker(groups, tracks) {
+  const grouped=new Set(groups.flatMap(g=>g.members));
+  const byId=new Map(tracks.map(t=>[t.id,t]));
+  const result=groups.map(g=>[g.name,g.members.map(id=>byId.get(id)).filter(Boolean)]).filter(([,members])=>members.length);
+  const ungrouped=tracks.filter(t=>!grouped.has(t.id));
+  if(ungrouped.length)result.push([groups.length?'Ungrouped tracks':'My Backing Tracks',ungrouped]);
+  return result;
+}
 
 const DB = 'groovescribe.backingTracks.v1';
 function openDB() {
@@ -83,6 +99,24 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     <div class="backing-heading"><h2 id="backing-title">Backing Tracks</h2><button type="button" class="backing-close" aria-label="Close">✕</button></div>
     <label class="backing-enable"><input type="checkbox" id="backing-enable"> Enable music during practice</label>
     <label class="backing-field">Track <select id="backing-track"></select></label>
+    <div class="backing-actions backing-track-actions">
+      <button type="button" id="backing-import-toggle">Import audio</button>
+      <button type="button" id="backing-rename" hidden>Rename</button>
+      <button type="button" id="backing-groups-toggle" aria-expanded="false">Groups</button>
+      <button type="button" id="backing-delete" hidden>Delete track</button>
+    </div>
+    <section id="backing-groups" class="backing-groups" hidden>
+      <div class="backing-group-heading"><strong id="backing-groups-title">Track groups</strong><button type="button" id="backing-new-group">+ New Group</button></div>
+      <div id="backing-group-list"></div>
+    </section>
+    <form class="backing-import" id="backing-import" hidden>
+      <h3>My Backing Tracks</h3>
+      <label>Audio file <input id="backing-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" required></label>
+      <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
+      <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
+      <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
+      <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><div class="backing-actions"><button type="submit" id="backing-edit-import">Edit before saving</button><button type="submit" id="backing-save">Save track</button></div>
+    </form>
     <p class="backing-status" role="status" id="backing-status"></p>
     <div class="backing-loop-row" id="backing-loop-row" hidden>
       <span id="backing-loop-summary"></span><button type="button" id="backing-edit-loop" disabled>Edit loop</button>
@@ -97,15 +131,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       <button type="button" class="backing-reset-all">Reset volumes</button>
     </div>
     <p class="backing-help">4/4 loops follow the practice tempo. Music starts after count-in, and stops with playback.</p>
-    <div class="backing-actions"><button type="button" id="backing-import-toggle">Import audio</button><button type="button" id="backing-delete" hidden>Delete track</button><button type="button" class="backing-done">Done</button></div>
-    <form class="backing-import" id="backing-import" hidden>
-      <h3>My Backing Tracks</h3>
-      <label>Audio file <input id="backing-file" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" required></label>
-      <label>Name <input id="backing-name" type="text" maxlength="80" required></label>
-      <label>Original BPM <input id="backing-bpm" type="number" min="20" max="300" step="0.01" value="145" required></label>
-      <p class="backing-help">Use your own audio or files you are authorized to use. Stored only in this browser.</p>
-      <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><div class="backing-actions"><button type="submit" id="backing-edit-import">Edit before saving</button><button type="submit" id="backing-save">Save track</button></div>
-    </form>`;
+
+    <div class="backing-actions backing-bottom-actions"><button type="button" class="backing-done">Done</button></div>`;
   const volumeDialog = document.createElement('dialog');
   volumeDialog.className = 'backing-dialog volume-dialog';
   volumeDialog.setAttribute('aria-labelledby', 'volume-title');
@@ -124,6 +151,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   const report = controller.report;
   const importError = message => { $('backing-import-error').textContent = message; };
   let imported = [];
+  let groups=readGroups();
   let tracks = [...BUILTIN_TRACKS];
   let loading = null;
   let loadedId = '';
@@ -224,11 +252,16 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     button.setAttribute('aria-pressed', String(settings.enabled));
     button.classList.toggle('practice-active', settings.enabled);
     enabled.checked = settings.enabled;
-    $('backing-delete').hidden = !imported.some(t => t.id === settings.track);
+    const chosen=imported.some(t=>t.id===settings.track);
+    $('backing-delete').hidden = $('backing-rename').hidden = !chosen;
+    $('backing-rename').disabled=importing||applying||!!loading;
+    $('backing-groups-toggle').disabled=importing||applying;
+    $('backing-new-group').disabled=importing||applying;
+    $('backing-import-toggle').disabled=importing||applying;
     enabled.disabled = importing || applying || !tracks.length;
     selector.disabled = importing || applying || !tracks.length;
-    $('backing-delete').disabled=importing||applying;
-    updateLoopInfo();
+    $('backing-delete').disabled=importing||applying||!!loading;
+    updateLoopInfo();renderGroups();
   }
   function renderTracks() {
     tracks = [...BUILTIN_TRACKS, ...imported];
@@ -250,7 +283,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       opt.textContent = recoveredTracks ? 'No tracks imported' : 'Loading tracks…';
       selector.append(opt);
     }
-    for (const [label, group] of [['Built-in tracks', BUILTIN_TRACKS], ['My Backing Tracks', imported]]) {
+    for (const [label, group] of [['Built-in tracks', BUILTIN_TRACKS], ...trackGroupsForPicker(groups,imported)]) {
       if (!group.length) continue;
       const optgroup = document.createElement('optgroup'); optgroup.label = label;
       for (const track of group) {
@@ -263,7 +296,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     }
     selector.value = settings.track;
     applyTrackVolume(); saveSettings();
-    buttonState();
+    buttonState();renderGroups();
   }
   function loadSelected(force = false) {
     const track = tracks.find(t => t.id === settings.track);
@@ -272,9 +305,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     loadedId = track.id;
     const task = controller.load(track);
     loading = task;
-    updateLoopInfo();
+    buttonState();
     return task.then(ok => {
-      if (loading === task) { loading = null; if (ok) controller.prepare(getTempo()); updateLoopInfo(); }
+      if (loading === task) { loading = null; if (ok) controller.prepare(getTempo()); buttonState(); }
       return ok;
     });
   }
@@ -319,6 +352,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     })().catch(e=>report('Could not load linked loop: '+e.message,true));
   });
   button.addEventListener('click', () => {
+    groups=readGroups();renderTracks();
     dialog.showModal();
     if ((!controller.buffer || loadedId !== settings.track) && !loading) void recovered.then(() => loadSelected());
   });
@@ -332,7 +366,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   enabled.addEventListener('change', () => updateEnabled(enabled.checked));
   selector.addEventListener('change', () => {
     settings.track = selector.value;
-    applyTrackVolume(); saveSettings(); buttonState(); void loadSelected(true);
+    applyTrackVolume(); saveSettings(); buttonState();renderGroups(); void loadSelected(true);
   });
   const mixers = [dialog, volumeDialog];
   const sliders = mixers.flatMap(modal => [...modal.querySelectorAll('[data-channel]')]);
@@ -412,26 +446,77 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       }
     }catch(error){importError('Could not import track: '+error.message);cancelImport();}
   });
+  function saveGroups(next,message){
+    try{localStorage.setItem(GROUPS_KEY,JSON.stringify(next));groups=next;renderTracks();if(message)report(message);}
+    catch{report('Could not save groups.',true);renderGroups();}
+  }
+  function groupName(name,except){
+    const value=name?.trim().slice(0,100);
+    if(!value)return null;
+    if(groups.some(g=>g.id!==except&&g.name.toLocaleLowerCase()===value.toLocaleLowerCase())){report('That group name already exists.',true);return null;}
+    return value;
+  }
+  function renderGroups(){
+    const list=$('backing-group-list'),track=imported.find(t=>t.id===settings.track);
+    $('backing-groups-title').textContent=track?'Groups for '+track.name:'Track groups';
+    list.replaceChildren();
+    if(!groups.length){const empty=document.createElement('p');empty.className='backing-help';empty.textContent='Create a group to organize your tracks.';list.append(empty);}
+    for(const group of groups){
+      const row=document.createElement('div');row.className='backing-group-row';
+      const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';
+      check.checked=!!track&&group.members.includes(track.id);check.disabled=!track||applying||importing;
+      const title=document.createElement('span');title.textContent=group.name+' ('+group.members.filter(id=>imported.some(t=>t.id===id)).length+')';
+      label.append(check,title);
+      check.addEventListener('change',()=>{if(!track)return;saveGroups(check.checked?addToGroup(groups,group.id,track.id):removeFromGroup(groups,group.id,track.id),check.checked?'Track added to group.':'Track removed from group.');});
+      const rename=document.createElement('button');rename.type='button';rename.textContent='Rename';rename.disabled=applying||importing;
+      rename.addEventListener('click',()=>{const name=groupName(window.prompt('Group name',group.name),group.id);if(name)saveGroups(groups.map(g=>g.id===group.id?{...g,name}:g),'Group renamed.');});
+      const remove=document.createElement('button');remove.type='button';remove.textContent='Delete';remove.disabled=applying||importing;
+      remove.addEventListener('click',()=>{if(window.confirm('Delete group "'+group.name+'"? Its tracks will be kept.'))saveGroups(groups.filter(g=>g.id!==group.id),'Group deleted. Your tracks were kept.');});
+      row.append(label,rename,remove);list.append(row);
+    }
+  }
+  $('backing-groups-toggle').addEventListener('click',()=>{
+    const panel=$('backing-groups');panel.hidden=!panel.hidden;
+    $('backing-groups-toggle').setAttribute('aria-expanded',String(!panel.hidden));renderGroups();
+  });
+  $('backing-new-group').addEventListener('click',()=>{
+    const name=groupName(window.prompt('New group name'));
+    if(!name)return;
+    const track=imported.find(t=>t.id===settings.track);
+    saveGroups([...groups,{id:crypto.randomUUID(),name,members:track?[track.id]:[]}],'Group created'+(track?' and track added.':'.'));
+  });
+  $('backing-rename').addEventListener('click',async()=>{
+    const track=imported.find(t=>t.id===settings.track);
+    if(!track||loading||importing||applying)return;
+    const name=window.prompt('Rename track',track.name)?.trim().slice(0,80);
+    if(!name||name===track.name)return;
+    applying=true;buttonState();
+    try{
+      const next={...track,name};
+      await requestDB('readwrite','put',next);
+      imported=imported.map(t=>t.id===track.id?next:t);
+      if(controller.track?.id===track.id)controller.track.name=name;
+      try{updateBackingLinkNames(next,next.presets||[]);}catch{}
+      renderTracks();report('Track renamed.');
+    }catch{report('Could not rename the track.',true);}
+    finally{applying=false;buttonState();renderGroups();}
+  });
   $('backing-delete').addEventListener('click', async () => {
     const track = imported.find(t => t.id === settings.track);
-    if (!track) return;
-    // Inline two-step confirmation avoids blocking the browser or the player.
-    const deleteButton = $('backing-delete');
-    if (deleteButton.dataset.confirm !== track.id) {
-      deleteButton.dataset.confirm = track.id;
-      deleteButton.textContent = 'Confirm delete';
-      setTimeout(() => { deleteButton.dataset.confirm = ''; deleteButton.textContent = 'Delete track'; }, 5000);
-      return;
-    }
+    if (!track||loading||importing||applying) return;
+    if(!window.confirm('Delete track "'+track.name+'", including its saved loops?'))return;
+    pausePractice();applying=true;buttonState();
     try {
       await requestDB('readwrite', 'delete', track.id);
       try{removeBackingLinks(track.id);}catch{}
+      controller.clearTrack();loadedId='';
       imported = imported.filter(t => t.id !== track.id);
       delete settings.musicVolumes[track.id];
       settings.track = imported[0]?.id || BUILTIN_TRACKS[0]?.id || '';
-      deleteButton.dataset.confirm = ''; deleteButton.textContent = 'Delete track';
-      saveSettings(); renderTracks(); void loadSelected(true);
+      saveGroups(groups.map(g=>({...g,members:g.members.filter(id=>id!==track.id)})));
+      saveSettings();renderTracks();void loadSelected(true);
     } catch { report('Could not delete the track.', true); }
+    finally{applying=false;buttonState();renderGroups();}
   });
   function prepareTempo(bpm) {
     clearTimeout(prepareTimer);

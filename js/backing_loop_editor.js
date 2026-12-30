@@ -1,6 +1,6 @@
-import { automaticLoopBeats } from './backing_audio.js?v=6';
-import { clamp, beatSeconds, boundarySeconds, snapBeat, beatLabel, durationLabel, normalizeRange,
-  snapGridBeat, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, resizeRange, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, remapAfterCut } from './backing_range.js?v=3';
+import { automaticLoopBeats } from './backing_audio.js?v=7';
+import { clamp, beatSeconds, boundarySeconds, beatLabel, durationLabel, normalizeRange,
+  snapGridBeat, normalizeSnapped, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, remapAfterCut } from './backing_range.js?v=4';
 import { savedGrooves } from './backing_links.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
@@ -44,7 +44,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     </div>
     <div class="loop-edit-actions"><button type="button" class="loop-cut" data-loop="cut">Delete selected audio</button><button type="button" data-loop="undo-cut" disabled>Undo cut</button><span data-loop="cut-info"></span></div>
     <div class="loop-preset-fields">
-      <label>Loop name (optional · Shift+Space for spaces) <input data-loop="preset-name" type="text" maxlength="80" placeholder="e.g. Chorus fill" title="Shift+Space to type a space"></label>
+      <label>Loop name (optional) <input data-loop="preset-name" type="text" maxlength="80" placeholder="e.g. Chorus fill"></label>
       <label>Link to saved groove <select data-loop="link-groove"><option value="">No new link</option></select></label>
     </div>
     <details class="loop-alignment" data-loop="alignment">
@@ -68,6 +68,8 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   let drag = null, preview = null, previewToken = 0, frame = 0, ticker = 0, saving = false;
   const clickNodes = new Set();
   const beatTime = beat => boundarySeconds(beat, firstBeat, bpm);
+  wave.tabIndex=0;
+  const focusEditor=()=>wave.focus({preventScroll:true});
   function setError(msg) { el('error').textContent = msg; }
   function updateCursor(value, follow = false) {
     if (!source) return;
@@ -134,6 +136,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       el(side+'-bar').value=Math.floor(beat/4)+1;
       el(side+'-bar').max=Math.floor(total/4)+1;
       el(side+'-beat').value=String(beat%4+1);
+      el(side+'-beat').disabled=snapStep()===4;
     }
     el('range-label').textContent=describeRange(range);
     el('whole').disabled=range.start===0&&range.end===total;
@@ -150,6 +153,9 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     const wasWhole = range.start === 0 && range.end === total;
     total = automaticLoopBeats(source.duration, bpm, firstBeat);
     range = normalizeRange(wasWhole ? null : range, total);
+    el('snap').options[0].disabled=total<4;
+    if(total<4)el('snap').value='1';
+    if(!wasWhole&&snapStep()===4)range=normalizeSnapped(range,total,4);
     timeline = Math.max(source.duration, beatTime(total));
     drawWave(); renderRange();
   }
@@ -175,8 +181,8 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     previewToken++;
     if (preview) {
       if (keepCursor) updateCursor(previewPosition());
-      try { preview.node.stop(); } catch {}
-      preview.node.disconnect(); preview.gain.disconnect();
+      for(const node of preview.nodes){try{node.stop();}catch{} node.disconnect();}
+      preview.gain.disconnect();
       preview = null;
     }
     for (const n of clickNodes) { try { n.stop(); } catch {} }
@@ -188,9 +194,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   }
   function previewPosition() {
     if (!preview) return cursor;
-    const elapsed = Math.max(0, preview.ctx.currentTime - preview.at);
-    const phase=(preview.offset+elapsed)%preview.length;
-    return preview.from+phase;
+    return previewPositionAt(preview,preview.ctx.currentTime-preview.at);
   }
   function tickPreview() {
     if (!preview) return;
@@ -200,10 +204,10 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   function scheduleClick() {
     const p=preview;
     if(!p||!el('click').checked)return;
-    const ctx=p.ctx, interval=beatSeconds(bpm);
-    while(p.nextClick<ctx.currentTime+.12){
-      const when=p.nextClick, beat=range.start+(p.nextBeat%(range.end-range.start));
-      p.nextClick+=interval;p.nextBeat++;
+    const ctx=p.ctx;
+    while(p.at+p.nextClick.elapsed<ctx.currentTime+.12){
+      const when=p.at+p.nextClick.elapsed, beat=p.nextClick.beat;
+      p.nextClick=nextPreviewClick(p,p.nextClick.elapsed+.0001,firstBeat,bpm,range);
       if(when<ctx.currentTime)continue;
       // Use exactly the same samples and velocity as GrooveScribe, routed
       // through the existing metronome volume bus.
@@ -225,9 +229,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   }
   function resetClickSchedule(){
     const p=preview;if(!p)return;
-    const t=Math.max(p.at,p.ctx.currentTime+.008),interval=beatSeconds(bpm);
-    const index=Math.max(0,Math.ceil((p.offset+t-p.at)/interval-1e-6));
-    p.nextBeat=index;p.nextClick=p.at+index*interval-p.offset;
+    p.nextClick=nextPreviewClick(p,Math.max(0,p.ctx.currentTime+.008-p.at),firstBeat,bpm,range);
     scheduleClick();
   }
   async function startPreview(){
@@ -238,15 +240,17 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       await ctx.resume();
       if(token!==previewToken||!dialog.open)return;
       const from=beatTime(range.start),end=beatTime(range.end);
-      if(cursor<from || cursor>=end-.001)updateCursor(from);
       const buffer=makeLoopBuffer(ctx,source,firstBeat,bpm,range,true);
-      const node=ctx.createBufferSource(),gain=ctx.createGain();
+      const plan=previewPlan(cursor,from,end,source.duration,buffer.duration);
+      const node=ctx.createBufferSource(),gain=ctx.createGain(),at=ctx.currentTime+.035;
       node.buffer=buffer;node.loop=true;node.loopStart=0;node.loopEnd=buffer.duration;
       gain.gain.value=1;node.connect(gain);gain.connect(controller.mixer(ctx).music);
-      const length=buffer.duration,offset=clamp(cursor-from,0,Math.max(0,length-.001)),at=ctx.currentTime+.035;
-      preview={ctx,node,gain,from,length,offset,at,nextBeat:0,nextClick:at};
-      node.onended=()=>{if(preview?.node===node)stopPreview();};
-      node.start(at,offset);el('play').textContent='❚❚ Pause';
+      const nodes=[node];preview={ctx,nodes,gain,...plan,at,nextClick:null};
+      if(plan.leadDuration>0){
+        const lead=ctx.createBufferSource();lead.buffer=source;lead.connect(gain);nodes.push(lead);
+        lead.start(at,plan.initialStart,plan.leadDuration);
+      }
+      node.start(at+plan.leadDuration,plan.loopOffset);el('play').textContent='❚❚ Pause';
       resetClickSchedule();ticker=setInterval(scheduleClick,30);tickPreview();setError('');
     }catch(e){stopPreview();setError('Could not preview audio: '+e.message);}
   }
@@ -259,7 +263,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   const snapAt=t=>snapGridBeat(fractionalBeat(t),total,snapStep());
   wave.addEventListener('pointerdown', e=>{
     if(e.button!==0||saving)return;
-    e.preventDefault();
+    e.preventDefault();focusEditor();
     const t=point(e),raw=e.target.closest('[data-drag]')?.dataset.drag||'new';
     const full=range.start===0&&range.end===total;
     drag={id:e.pointerId,mode:raw==='move'&&full?'new':raw,initial:{...range},
@@ -295,9 +299,8 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
           updateCursor(beatTime(range[side]));
         }else{
           lastClick={at:now,x:e.clientX,y:e.clientY};
-          // Seeking stays at quarter-note resolution even in Bar snap mode.
           // Fine first-beat alignment remains available in the alignment panel.
-          updateCursor(el('alignment').open?t:beatTime(snapBeat(t,firstBeat,bpm,total)));
+          updateCursor(el('alignment').open?t:beatTime(snapAt(t)));
         }
         if(playing)void startPreview();
       }else lastClick=null;
@@ -309,7 +312,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   for(const side of ['start','end']){
     const bar=el(side+'-bar'),beat=el(side+'-beat');
     const apply=()=>{if(!Number.isFinite(bar.valueAsNumber)){renderRange();return;}
-      setRange(resizeRange(range,side,(Math.round(bar.valueAsNumber)-1)*4+Number(beat.value)-1,total));};
+      setRange(resizeSnapped(range,side,(Math.round(bar.valueAsNumber)-1)*4+Number(beat.value)-1,total,snapStep()));};
     bar.addEventListener('change',apply);beat.addEventListener('change',apply);
     bar.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();bar.blur();}});
   }
@@ -320,10 +323,10 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     const center = cursor / timeline;
     wave.style.width = (Number(el('zoom').value) * 100) + '%';
     scroll.scrollLeft = center * wave.clientWidth - scroll.clientWidth / 2;
-    drawWave(); renderRange(); el('zoom').blur(); lastClick=null;
+    drawWave(); renderRange(); focusEditor(); lastClick=null;
   });
-  el('snap').addEventListener('change',()=>{el('snap').blur();lastClick=null;});
-  el('whole').addEventListener('click', () => setRange({start:0,end:total}));
+  el('snap').addEventListener('change',()=>{if(snapStep()===4)setRange(normalizeSnapped(range,total,4));else renderRange();focusEditor();lastClick=null;});
+  el('whole').addEventListener('click', () => {setRange({start:0,end:total});focusEditor();});
   el('play').addEventListener('click', () => void startPreview());
   el('click').addEventListener('change', () => {
     if (el('click').checked) resetClickSchedule();
@@ -390,19 +393,19 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   el('cancel').addEventListener('click', close);
   dialog.querySelector('.backing-close').addEventListener('click', close);
   dialog.addEventListener('cancel', e => { if (saving) e.preventDefault(); });
-  dialog.addEventListener('keydown', e=>{
-    if(e.code==='Space'||e.key===' '){
-      e.stopPropagation();
-      // A regular Space always controls playback, even on a focused select.
-      // Shift+Space permits inserting a space when naming a saved loop.
-      if(e.shiftKey && e.target===el('preset-name'))return;
-      e.preventDefault();
-      if(!e.repeat&&!saving){
-        if(e.target.matches('input[type=number],select'))e.target.blur();
-        void startPreview();
-      }
-    }
+  // Window capture runs even if a native select loses focus to the body.
+  // Never send the preview shortcut to the background MIDI transport.
+  window.addEventListener('keydown',e=>{
+    if(!dialog.open || !(e.code==='Space'||e.key===' '))return;
+    e.stopImmediatePropagation();
+    const target=e.target;
+    if(target instanceof Element && (target.matches('input:not([type=checkbox]):not([type=button]):not([type=range]):not([type=submit]),textarea')||target.isContentEditable))return;
+    e.preventDefault();
+    if(!e.repeat&&!saving)void startPreview();
   },true);
+  el('preset-name').addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();focusEditor();}
+  });
   dialog.addEventListener('keydown', e=>e.stopPropagation());
   dialog.addEventListener('close', () => { stopPreview(false); track = source = peaks = null; drag = undoCut = lastClick = null; onClose(saved); });
   window.addEventListener('pagehide', () => stopPreview(false));
@@ -422,11 +425,11 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     el('save').textContent=importing?'Save track':'Save loop';
     dialog.querySelector('#loop-title').textContent=importing?'Edit imported track':'Loop editor';
     cursor = boundarySeconds(range.start, firstBeat, bpm);
-    el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = '4'; lastClick=null; wave.style.width = '100%';
+    el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = total<4 || (range.start%4!==0 || (range.end%4!==0 && !(range.start===0&&range.end===total))) ? '1' : '4'; lastClick=null; wave.style.width = '100%';
     el('alignment').open = false; el('click').checked = false;
     el('alignment-help').textContent = 'Automatic detection checks for clear leading silence. Use the preview metronome to verify the downbeat.';
     setError(''); peaks = waveformPeaks(source);
-    dialog.showModal(); updateGrid(); scroll.scrollLeft = 0;
+    dialog.showModal(); updateGrid(); scroll.scrollLeft = 0; focusEditor();
     return true;
   }};
 }

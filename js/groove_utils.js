@@ -518,6 +518,7 @@ function GrooveUtils() {
     };
 
     document.onkeydown = function (e) {
+      if (document.querySelector('dialog[open]')) return true;
       if (e.which == 17) isCtrl = true;
       /*
 			if(e.which == 83 && isCtrl == true) {
