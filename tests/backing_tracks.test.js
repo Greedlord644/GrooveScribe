@@ -285,6 +285,15 @@ describe('backing track groups',()=>{
     expect(trackGroupsForPicker(groups,[{...tracks[0],name:'Renamed'},tracks[1],tracks[2]])[1][1][0].name).toBe('Renamed');
     expect(trackGroupsForPicker([],tracks)).toEqual([['My Backing Tracks',tracks]]);
   });
+  it('sorts tracks within every picker group by descending original BPM, preserving ties and memberships',()=>{
+    const slow={id:'a',name:'Slow',bpm:72.5},fast={id:'b',name:'Fast',bpm:140},same={id:'c',name:'Same',bpm:140},mid={id:'d',name:'Mid',bpm:120},other={id:'e',name:'Other',bpm:145};
+    const tracks=[slow,fast,same,mid,other];
+    const groups=[{id:'one',name:'Random',members:['a','b','c']},{id:'two',name:'Band',members:['a','b']}];
+    expect(trackGroupsForPicker(groups,tracks)).toEqual([['Random',[fast,same,slow]],['Band',[fast,slow]],['Ungrouped tracks',[other,mid]]]);
+    expect(trackGroupsForPicker([],tracks)).toEqual([['My Backing Tracks',[other,fast,same,mid,slow]]]);
+    expect(tracks).toEqual([slow,fast,same,mid,other]);
+    expect(groups[0].members).toEqual(['a','b','c']);
+  });
 });
 
 describe('Akcenty snare mix', () => {

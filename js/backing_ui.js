@@ -10,11 +10,15 @@ export function normalizeTrackGroups(raw) {
   return (Array.isArray(raw)?raw:[]).filter(g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&Array.isArray(g.members)).map(g=>({...g,members:[...new Set(g.members.filter(id=>typeof id==='string'))]}));
 }
 function readGroups(){try{return normalizeTrackGroups(JSON.parse(localStorage.getItem(GROUPS_KEY)||'[]'));}catch{return [];}}
+function tracksByDescendingBpm(tracks) {
+  const bpm=track=>Number.isFinite(Number(track.bpm))?Number(track.bpm):-Infinity;
+  return [...tracks].sort((a,b)=>bpm(a)===bpm(b)?0:bpm(b)-bpm(a));
+}
 export function trackGroupsForPicker(groups, tracks) {
   const grouped=new Set(groups.flatMap(g=>g.members));
   const byId=new Map(tracks.map(t=>[t.id,t]));
-  const result=groups.map(g=>[g.name,g.members.map(id=>byId.get(id)).filter(Boolean)]).filter(([,members])=>members.length);
-  const ungrouped=tracks.filter(t=>!grouped.has(t.id));
+  const result=groups.map(g=>[g.name,tracksByDescendingBpm(g.members.map(id=>byId.get(id)).filter(Boolean))]).filter(([,members])=>members.length);
+  const ungrouped=tracksByDescendingBpm(tracks.filter(t=>!grouped.has(t.id)));
   if(ungrouped.length)result.push([groups.length?'Ungrouped tracks':'My Backing Tracks',ungrouped]);
   return result;
 }
@@ -286,7 +290,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       opt.textContent = recoveredTracks ? 'No tracks imported' : 'Loading tracks…';
       selector.append(opt);
     }
-    for (const [label, group] of [['Built-in tracks', BUILTIN_TRACKS], ...trackGroupsForPicker(groups,imported)]) {
+    for (const [label, group] of [['Built-in tracks', tracksByDescendingBpm(BUILTIN_TRACKS)], ...trackGroupsForPicker(groups,imported)]) {
       if (!group.length) continue;
       const optgroup = document.createElement('optgroup'); optgroup.label = label;
       for (const track of group) {
