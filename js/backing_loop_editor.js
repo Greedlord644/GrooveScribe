@@ -1,6 +1,6 @@
-import { automaticLoopBeats } from './backing_audio.js?v=7';
+import { automaticLoopBeats } from './backing_audio.js?v=10';
 import { clamp, beatSeconds, boundarySeconds, beatLabel, durationLabel, normalizeRange,
-  snapGridBeat, normalizeSnapped, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, remapAfterCut } from './backing_range.js?v=4';
+  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, remapAfterCut } from './backing_range.js?v=5';
 import { savedGrooves } from './backing_links.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
@@ -16,8 +16,9 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     <div class="loop-track-title"><strong data-loop="name"></strong><span data-loop="track-info"></span></div>
     <div class="loop-wave-toolbar">
       <span data-loop="cursor" class="loop-cursor">0:00.00</span>
-      <label>Snap <select data-loop="snap"><option value="4">Bar</option><option value="1">Quarter note</option></select></label>
-      <label>Zoom <select data-loop="zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option><option value="64">64×</option></select></label>
+      <label>Snap <select data-loop="snap"><option value="4">Bar</option><option value="1">Quarter note</option><option value="0">Off</option></select></label>
+      <label>Zoom <select data-loop="zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option><option value="64">64×</option><option value="128">128×</option><option value="256">256×</option></select></label>
+      <button type="button" data-loop="align-toggle" aria-expanded="false">Align first beat</button>
     </div>
     <div class="loop-wave-scroll" data-loop="scroll">
       <div class="loop-wave-content" data-loop="wave" role="group" aria-label="Audio waveform, drag to select or move loop">
@@ -31,32 +32,37 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       </div>
     </div>
     <p class="loop-hint">Click to seek. Double-click to move the nearest loop boundary. Drag to select, move or resize.</p>
-    <div class="loop-preview-controls">
-      <button type="button" data-loop="play">▶ Play from cursor</button>
-      <label><input type="checkbox" data-loop="click"> Preview metronome</label>
-    </div>
-    <div class="loop-range-heading"><strong data-loop="range-label"></strong><button type="button" data-loop="whole">Whole track</button></div>
-    <div class="loop-fields">
-      <div class="loop-boundary"><label>Start bar <input data-loop="start-bar" type="number" min="1" step="1"></label>
-      <label>Beat <select data-loop="start-beat"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
-      <div class="loop-boundary"><label>End bar <input data-loop="end-bar" type="number" min="1" step="1"></label>
-      <label>Beat <select data-loop="end-beat"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
-    </div>
-    <div class="loop-edit-actions"><button type="button" class="loop-cut" data-loop="cut">Delete selected audio</button><button type="button" data-loop="undo-cut" disabled>Undo cut</button><span data-loop="cut-info"></span></div>
-    <div class="loop-preset-fields">
-      <label>Loop name (optional) <input data-loop="preset-name" type="text" maxlength="80" placeholder="e.g. Chorus fill"></label>
-      <label>Link to saved groove <select data-loop="link-groove"><option value="">No new link</option></select></label>
-    </div>
     <details class="loop-alignment" data-loop="alignment">
       <summary>First beat alignment <span data-loop="alignment-summary"></span></summary>
       <div class="loop-alignment-controls">
         <label>First beat (s) <input data-loop="first-beat" type="number" min="0" step="0.001"></label>
         <button type="button" data-loop="detect">Auto-detect</button>
-        <button type="button" data-loop="set-cursor">Use cursor</button>
+        <button type="button" data-loop="set-cursor">Set first beat at cursor</button>
         <button type="button" data-loop="zero">Reset to 0</button>
       </div>
-      <p class="backing-help" data-loop="alignment-help">Automatic detection checks for clear leading silence. Use the preview metronome to verify the downbeat.</p>
+      <p class="backing-help" data-loop="alignment-help">Click the waveform at the first downbeat, then set the first beat at the cursor. This shifts the grid without modifying your audio. Verify with the preview metronome.</p>
     </details>
+    <div class="loop-preview-controls">
+      <button type="button" data-loop="play">▶ Play from cursor</button>
+      <label><input type="checkbox" data-loop="click"> Preview metronome</label>
+    </div>
+    <div class="loop-range-heading"><strong data-loop="range-label"></strong><button type="button" data-loop="whole">Whole track</button></div>
+    <div class="loop-fields" data-loop="beat-fields">
+      <div class="loop-boundary"><label>Start bar <input data-loop="start-bar" type="number" min="1" step="1"></label>
+      <label>Beat <select data-loop="start-beat"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
+      <div class="loop-boundary"><label>End bar <input data-loop="end-bar" type="number" min="1" step="1"></label>
+      <label>Beat <select data-loop="end-beat"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
+    </div>
+    <div class="loop-fields" data-loop="time-fields" hidden>
+      <label>Start time (s) <input data-loop="start-time" type="number" step="0.001" min="0"></label>
+      <label>End time (s) <input data-loop="end-time" type="number" step="0.001" min="0"></label>
+    </div>
+    <p class="backing-help" data-loop="off-grid-warning" hidden>Off-grid loops may not stay aligned with the groove on every repeat. For rhythmic practice, align the first beat and use Bar or Quarter note snap.</p>
+    <div class="loop-edit-actions"><button type="button" class="loop-cut" data-loop="cut">Delete selected audio</button><button type="button" data-loop="undo-cut" disabled>Undo cut</button><span data-loop="cut-info"></span></div>
+    <div class="loop-preset-fields">
+      <label>Loop name (optional) <input data-loop="preset-name" type="text" maxlength="80" placeholder="e.g. Chorus fill"></label>
+      <label>Link to saved groove <select data-loop="link-groove"><option value="">No new link</option></select></label>
+    </div>
     <p class="backing-status" data-loop="error" data-error="true" role="status"></p>
     <div class="backing-actions"><button type="button" data-loop="cancel">Cancel</button><button type="button" class="backing-done" data-loop="save">Save loop</button></div>`;
   document.body.append(dialog);
@@ -135,10 +141,16 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       const beat=range[side];
       el(side+'-bar').value=Math.floor(beat/4)+1;
       el(side+'-bar').max=Math.floor(total/4)+1;
-      el(side+'-beat').value=String(beat%4+1);
+      el(side+'-beat').value=String(Math.floor(beat)%4+1);
+      el(side+'-time').value=secs(beatTime(beat));
+      el(side+'-time').min=secs(firstBeat);
+      el(side+'-time').max=secs(beatTime(total));
       el(side+'-beat').disabled=snapStep()===4;
     }
     el('range-label').textContent=describeRange(range);
+    el('beat-fields').hidden=snapStep()===0;
+    el('time-fields').hidden=snapStep()!==0;
+    el('off-grid-warning').hidden=!isOffGrid(range);
     el('whole').disabled=range.start===0&&range.end===total;
     el('cut').disabled=range.end-range.start>=total;
     el('undo-cut').disabled=!undoCut;
@@ -154,13 +166,13 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     total = automaticLoopBeats(source.duration, bpm, firstBeat);
     range = normalizeRange(wasWhole ? null : range, total);
     el('snap').options[0].disabled=total<4;
-    if(total<4)el('snap').value='1';
-    if(!wasWhole&&snapStep()===4)range=normalizeSnapped(range,total,4);
+    if(total<4&&snapStep()===4)el('snap').value='1';
+    if(!wasWhole&&snapStep()>0)range=normalizeSnapped(range,total,snapStep());
     timeline = Math.max(source.duration, beatTime(total));
     drawWave(); renderRange();
   }
   function setRange(next, keepPreview = false) {
-    const normalized = normalizeRange(next, total);
+    const normalized = snapStep()===0 ? normalizeFree(next,total) : normalizeRange(next,total);
     if (normalized.start !== range.start || normalized.end !== range.end) {
       if (!keepPreview) stopPreview();
       range = normalized;
@@ -176,6 +188,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     if (firstBeat >= source.duration) firstBeat = Math.max(0, Math.floor((source.duration - .001) * 1000) / 1000);
     method = nextMethod; setError('');
     updateGrid();presets=presets.map(p=>({...p,range:normalizeRange(p.range,total)}));
+    updateCursor(firstBeat,true);
   }
   function stopPreview(keepCursor = true) {
     previewToken++;
@@ -259,7 +272,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     return clamp((e.clientX - rect.left) / rect.width * timeline, 0, timeline);
   }
   const fractionalBeat=t=>(t-firstBeat)/beatSeconds(bpm);
-  const snapStep=()=>Number(el('snap').value)||4;
+  const snapStep=()=>Number(el('snap').value);
   const snapAt=t=>snapGridBeat(fractionalBeat(t),total,snapStep());
   wave.addEventListener('pointerdown', e=>{
     if(e.button!==0||saving)return;
@@ -300,7 +313,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
         }else{
           lastClick={at:now,x:e.clientX,y:e.clientY};
           // Fine first-beat alignment remains available in the alignment panel.
-          updateCursor(el('alignment').open?t:beatTime(snapAt(t)));
+          updateCursor(el('alignment').open||snapStep()===0?t:beatTime(snapAt(t)));
         }
         if(playing)void startPreview();
       }else lastClick=null;
@@ -316,6 +329,14 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     bar.addEventListener('change',apply);beat.addEventListener('change',apply);
     bar.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();bar.blur();}});
   }
+  for(const side of ['start','end']){
+    const field=el(side+'-time');
+    field.addEventListener('change',()=>{
+      if(!Number.isFinite(field.valueAsNumber)){renderRange();return;}
+      setRange(resizeSnapped(range,side,fractionalBeat(field.valueAsNumber),total,0));
+    });
+    field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();field.blur();}});
+  }
   const firstField=el('first-beat');
   firstField.addEventListener('change',()=>setFirstBeat(firstField.valueAsNumber));
   firstField.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();firstField.blur();}});
@@ -325,25 +346,30 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     scroll.scrollLeft = center * wave.clientWidth - scroll.clientWidth / 2;
     drawWave(); renderRange(); focusEditor(); lastClick=null;
   });
-  el('snap').addEventListener('change',()=>{if(snapStep()===4)setRange(normalizeSnapped(range,total,4));else renderRange();focusEditor();lastClick=null;});
+  el('snap').addEventListener('change',()=>{if(snapStep()>0&&!(range.start===0&&range.end===total))setRange(normalizeSnapped(range,total,snapStep()));else renderRange();focusEditor();lastClick=null;});
   el('whole').addEventListener('click', () => {setRange({start:0,end:total});focusEditor();});
   el('play').addEventListener('click', () => void startPreview());
   el('click').addEventListener('change', () => {
     if (el('click').checked) resetClickSchedule();
     else { for (const n of clickNodes) { try { n.stop(); } catch {} } clickNodes.clear(); }
   });
+  el('align-toggle').addEventListener('click',()=>{
+    el('alignment').open=!el('alignment').open;
+    focusEditor();
+  });
+  el('alignment').addEventListener('toggle',()=>el('align-toggle').setAttribute('aria-expanded',String(el('alignment').open)));
   el('detect').addEventListener('click', () => {
     const estimate = estimateFirstBeat(source);
-    setFirstBeat(estimate.seconds, 'auto');
+    if(estimate.detected)setFirstBeat(estimate.seconds, 'auto');
     el('alignment-help').textContent = estimate.detected
       ? 'Clear leading silence detected. Estimated onset; verify with the preview metronome.'
-      : 'No clear leading silence detected. Kept first beat at 0.000 s; verify with the preview metronome.';
+      : 'No clear onset detected. Existing first beat kept; use the cursor to align manually.';
   });
   el('zero').addEventListener('click', () => setFirstBeat(0));
   el('set-cursor').addEventListener('click', () => { const position = previewPosition(); setFirstBeat(position); });
   el('cut').addEventListener('click',()=>{
     if(saving||range.end-range.start>=total)return;
-    if(!window.confirm('Delete '+describeRange(range)+' from this track? Saved loops will be adjusted; loops fully inside the cut will be removed. You can undo before saving.'))return;
+    if(!window.confirm('Delete '+describeRange(range)+' from this track? Saved loops will be adjusted; loops fully inside the cut will be removed. You can undo before saving.'+(isOffGrid({start:0,end:range.end-range.start})?' This cut is not a whole number of beats and will shift the following music off the grid.':'')))return;
     stopPreview();
     try{
       const cut={from:beatTime(range.start),to:beatTime(range.end)};
@@ -370,6 +396,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     stopPreview();setError('');
     const beats=range.end-range.start,name=el('preset-name').value.trim(),grooveId=el('link-groove').value;
     if(beats>2048||beats*60/bpm>480){setError('Choose a loop of at most 8 minutes (and 512 bars).');return;}
+    if(isOffGrid(range)&&!window.confirm('This loop starts or ends off the beat grid. It may not stay aligned with the groove or metronome on repeat. Save it anyway?'))return;
     if(grooveId&&!name){setError('Enter a loop name before linking a groove.');return;}
     let selectedId=null,nextPresets=presets;
     if(name){
@@ -381,7 +408,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     }
     saving=true;el('save').disabled=true;
     try{
-      const next={...track,start:firstBeat,firstBeatMethod:method,rangeVersion:2,autoLoop:true,
+      const next={...track,start:firstBeat,firstBeatMethod:method,rangeVersion:2,autoLoop:true,snapMode:snapStep(),
         loopRange:range.start===0&&range.end===total?null:{...range},bars:beats/4,beats,
         presets:nextPresets,activeLoopId:selectedId,cuts};
       await onSave(next,source,grooveId);
@@ -425,9 +452,9 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     el('save').textContent=importing?'Save track':'Save loop';
     dialog.querySelector('#loop-title').textContent=importing?'Edit imported track':'Loop editor';
     cursor = boundarySeconds(range.start, firstBeat, bpm);
-    el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = total<4 || (range.start%4!==0 || (range.end%4!==0 && !(range.start===0&&range.end===total))) ? '1' : '4'; lastClick=null; wave.style.width = '100%';
+    el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = isOffGrid(range)||track.snapMode===0?'0':total<4||track.snapMode===1||(range.start%4!==0 || (range.end%4!==0 && !(range.start===0&&range.end===total)))?'1':'4'; lastClick=null; wave.style.width = '100%';
     el('alignment').open = false; el('click').checked = false;
-    el('alignment-help').textContent = 'Automatic detection checks for clear leading silence. Use the preview metronome to verify the downbeat.';
+    el('alignment-help').textContent = 'Click the waveform at the first downbeat, then set the first beat at the cursor. This shifts the grid without modifying your audio. Verify with the preview metronome.';
     setError(''); peaks = waveformPeaks(source);
     dialog.showModal(); updateGrid(); scroll.scrollLeft = 0; focusEditor();
     return true;

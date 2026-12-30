@@ -9,10 +9,21 @@ export const snapBeat = (seconds, firstBeat, bpm, total) =>
 // A Bar snap has exactly one legal boundary per measure. A partial final
 // bar is only selectable using Quarter note or the explicit Whole track action.
 const gridEnd = (total, step) => Math.floor(total / step) * step;
+// Off mode uses fractional quarter-note coordinates. Maintain sub-millisecond
+// precision without floating-point noise in saved loop selections.
+const FREE_STEP = .001;
+const precise = n => Math.round(n * 1e6) / 1e6;
+export const isOffGrid = r => [r.start,r.end].some(n => Math.abs(n-Math.round(n))>1e-6);
+export function normalizeFree(range,total) {
+  const start = clamp(precise(Number.isFinite(range?.start) ? range.start : 0),0,Math.max(0,total-FREE_STEP));
+  const end = clamp(precise(Number.isFinite(range?.end) ? range.end : total),start+FREE_STEP,total);
+  return {start:precise(start),end:precise(end)};
+}
 export function snapGridBeat(beat, total, step = 4) {
-  return clamp(Math.round(beat / step) * step, 0, gridEnd(total, step));
+  return step===0 ? clamp(precise(beat),0,total) : clamp(Math.round(beat / step) * step, 0, gridEnd(total, step));
 }
 export function normalizeSnapped(range, total, step = 4) {
+  if(step===0)return normalizeFree(range,total);
   const max = gridEnd(total, step);
   if (max < step) return normalizeRange(range, total);
   const start = Math.min(snapGridBeat(range.start,total,step),max-step);
@@ -21,6 +32,9 @@ export function normalizeSnapped(range, total, step = 4) {
 }
 export function resizeSnapped(range, side, beat, total, step = 4) {
   const current = normalizeSnapped(range,total,step);
+  if(step===0)return side==='start'
+    ? {start:precise(clamp(beat,0,current.end-FREE_STEP)),end:current.end}
+    : {start:current.start,end:precise(clamp(beat,current.start+FREE_STEP,total))};
   if (gridEnd(total,step)<step) return resizeRange(current,side,beat,total);
   const grid = snapGridBeat(beat,total,step);
   return side==='start'
@@ -29,8 +43,8 @@ export function resizeSnapped(range, side, beat, total, step = 4) {
 }
 export function moveSnapped(range, beat, total, step = 4) {
   const current = normalizeSnapped(range,total,step), size=current.end-current.start;
-  const start=clamp(snapGridBeat(beat,total,step),0,gridEnd(total,step)-size);
-  return {start,end:start+size};
+  const start=clamp(snapGridBeat(beat,total,step),0,(step===0?total:gridEnd(total,step))-size);
+  return {start:precise(start),end:precise(start+size)};
 }
 export function nearestBoundary(range, beat) {
   return Math.abs(beat - range.start) <= Math.abs(beat - range.end) ? 'start' : 'end';
@@ -65,16 +79,19 @@ export function nextPreviewClick(p, elapsed, firstBeat, bpm, range) {
   }
   const pos=p.loopOffset+Math.max(0,t-p.leadDuration), cycles=Math.floor(pos/p.length);
   const phase=pos-cycles*p.length;
-  const beats=range.end-range.start;
-  const within=Math.min(beats,Math.max(0,Math.ceil(phase/interval-1e-7)));
-  if(within===beats)return {elapsed:p.leadDuration+(cycles+1)*p.length-p.loopOffset,beat:range.start};
-  return {elapsed:p.leadDuration+cycles*p.length+within*interval-p.loopOffset,beat:range.start+within};
+  const firstInLoop=Math.ceil(range.start-1e-7);
+  if(firstInLoop>=range.end-1e-7)return {elapsed:Infinity,beat:firstInLoop};
+  const nextBeat=Math.max(firstInLoop,Math.ceil(range.start+phase/interval-1e-7));
+  const base=p.leadDuration+cycles*p.length-p.loopOffset;
+  if(nextBeat>=range.end-1e-7)return {elapsed:base+p.length+(firstInLoop-range.start)*interval,beat:firstInLoop};
+  return {elapsed:base+(nextBeat-range.start)*interval,beat:nextBeat};
 }
 export function beatLabel(beat) {
   const b = Math.floor(Math.max(0,beat));
   return Math.floor(b/4)+1 + '.' + (b%4+1);
 }
 export function normalizeRange(range, total) {
+  if(range && isOffGrid(range) && Number.isFinite(range.start) && Number.isFinite(range.end))return normalizeFree(range,total);
   const start = clamp(Math.round(Number.isFinite(range?.start) ? range.start : 0), 0, total - 1);
   const end = clamp(Math.round(Number.isFinite(range?.end) ? range.end : total), start + 1, total);
   return { start, end };
@@ -91,10 +108,14 @@ export function resizeRange(range, side, boundary, total) {
     : { start: range.start, end: clamp(n, range.start + 1, total) };
 }
 export function durationLabel(beats) {
-  const bars = Math.floor(beats/4), rest = beats%4;
+  const bars = Math.floor(beats/4), rest = Number((beats%4).toFixed(3));
   return [bars ? bars+' '+(bars===1?'bar':'bars') : '', rest ? rest+' '+(rest===1?'beat':'beats') : ''].filter(Boolean).join(' + ') || '0 beats';
 }
-export const describeRange = r => beatLabel(r.start)+' → '+beatLabel(r.end)+' · '+durationLabel(r.end-r.start);
+const boundaryLabel=b=>{
+  const offset=Number((b-Math.floor(b)).toFixed(3));
+  return beatLabel(b)+(offset?' +'+offset:'');
+};
+export const describeRange = r => boundaryLabel(r.start)+' → '+boundaryLabel(r.end)+' · '+durationLabel(r.end-r.start);
 export function migrateRange(track) {
   if (track.rangeVersion === 2) return track;
   const previous = track.loopRange || (track.autoLoop !== true && Number.isFinite(track.bars) ? {start:0,end:track.bars} : null);
@@ -105,7 +126,7 @@ export function migrateRange(track) {
 // Keep the preceding measure inside the currently selected range.
 export function previousBarPhase(selection, phase) {
   const absolute = selection.start + phase;
-  return clamp((Math.floor((absolute+1e-7)/4)-1)*4-selection.start,0,selection.end-selection.start-1);
+  return clamp((Math.floor((absolute+1e-7)/4)-1)*4-selection.start,0,Math.max(0,selection.end-selection.start-1));
 }
 export function remapAfterCut(range, cut, newTotal) {
   if (!range) return null;
@@ -158,8 +179,8 @@ export function estimateFirstBeat(buffer) {
     for (let j = i; j < i + 5; j++) if (peaks[j] >= threshold) hits++;
     if (hits >= 3) { first = i; break; }
   }
-  if (first < 12 || first >= frames - 5) return { seconds: 0, detected: false };
-  for (let i = 0; i < first - 2; i++) if (peaks[i] > Math.max(.0005, threshold * .15)) return { seconds: 0, detected: false };
+  if (first < 3 || first >= frames - 5) return { seconds: 0, detected: false };
+  for (let i = 0; i < first - 2; i++) if (peaks[i] > Math.max(.0005, threshold * .25)) return { seconds: 0, detected: false };
   const pos = Math.max(0, first - 1) * size;
   let sample = first * size;
   for (let i = pos; i < (first + 1) * size; i++) {

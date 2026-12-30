@@ -1,6 +1,6 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=9';
-import { createLoopEditor } from './backing_loop_editor.js?v=4';
-import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=4';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=10';
+import { createLoopEditor } from './backing_loop_editor.js?v=5';
+import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=5';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
 
 import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';

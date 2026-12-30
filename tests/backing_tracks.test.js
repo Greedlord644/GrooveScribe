@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { snapGridBeat, normalizeSnapped, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -330,5 +330,55 @@ describe('Akcenty snare mix', () => {
     const regular = new BackingAudio({context:()=>ctx,status:()=>{},volumes:normalizePreferences().volumes});
     expect(regular.destinationFor(constant_OUR_MIDI_SNARE_ACCENT,ctx)).toBe(regular.destinationFor(constant_OUR_MIDI_SNARE_NORMAL,ctx));
     expect(regular.destinationFor(constant_OUR_MIDI_SNARE_GHOST,ctx)).toBe(regular.destinationFor(constant_OUR_MIDI_SNARE_NORMAL,ctx));
+  });
+});
+
+describe('free loop editing and first-beat alignment',()=>{
+  it('detects an early onset even after very quiet encoder noise, but leaves a soft musical introduction intact',()=>{
+    const noise=audioFixture(4000,1000,i=>i<297?.0015*Math.sin(i):.65*Math.sin(i*.9));
+    const early=audioFixture(4000,1000,i=>i<47?0:.65*Math.sin(i*.9));
+    const softIntro=audioFixture(4000,1000,i=>i<297?.015*Math.sin(i):.65*Math.sin(i*.9));
+    expect(estimateFirstBeat(noise).seconds).toBeCloseTo(.297,2);
+    expect(estimateFirstBeat(early).seconds).toBeCloseTo(.047,2);
+    expect(estimateFirstBeat(softIntro).detected).toBe(false);
+  });
+  it('keeps unsnapped fractional boundaries when moving, resizing, serializing and reloading',async()=>{
+    const r=selectSnapped(1.25,4.75,20,0);
+    expect(r).toEqual({start:1.25,end:4.75});
+    expect(snapGridBeat(3.125,20,0)).toBe(3.125);
+    expect(normalizeFree(r,20)).toEqual(r);
+    expect(isOffGrid(r)).toBe(true);
+    expect(moveSnapped(r,7.125,20,0)).toEqual({start:7.125,end:10.625});
+    expect(resizeSnapped(r,'end',5.375,20,0)).toEqual({start:1.25,end:5.375});
+    expect(normalizeSnapped(r,20,1)).toEqual({start:1,end:5});
+    expect(normalizeSnapped(r,20,4)).toEqual({start:0,end:4});
+    const decoded=audioFixture(11000),ctx=fakeContext(decoded);
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{},normalize:noNormalization});
+    expect(await audio.load({name:'Free loop',file,bpm:120,start:.297,rangeVersion:2,snapMode:0,loopRange:r})).toBe(true);
+    expect(audio.selection).toEqual(r);
+    expect(audio.buffer.duration).toBe(1.75);
+    expect(audio.track.start).toBe(.297);
+    expect(audio.track.snapMode).toBe(0);
+    expect(audio.track.beats).toBe(3.5);
+    expect(normalizeRange(JSON.parse(JSON.stringify(r)),20)).toEqual(r);
+  });
+  it('uses the corrected first beat as the exact playback origin',async()=>{
+    const decoded=audioFixture(4297,1000,i=>i<297?0:.5),ctx=fakeContext(decoded);
+    const audio=new BackingAudio({context:()=>ctx,status:()=>{},volumes:{},normalize:noNormalization});
+    expect(await audio.load({name:'Aligned',file,bpm:120,start:null,autoLoop:true})).toBe(true);
+    expect(audio.track.start).toBe(.297);
+    expect(audio.totalBeats).toBe(8);
+    expect(boundarySeconds(4,audio.track.start,120)).toBeCloseTo(2.297);
+    expect(audio.buffer.duration).toBe(4);
+    expect(audio.buffer.getChannelData(0)[10]).toBe(.5);
+  });
+  it('keeps preview clicks on actual integer beats, not arbitrary free loop boundaries',()=>{
+    const r={start:1.25,end:4.75},p=previewPlan(.625,.625,2.375,10);
+    const a=nextPreviewClick(p,0,0,120,r);
+    expect(a.beat).toBe(2); expect(a.elapsed).toBeCloseTo(.375);
+    const b=nextPreviewClick(p,1.5,0,120,r);
+    expect(b.beat).toBe(2); expect(b.elapsed).toBeCloseTo(2.125);
+    const tiny=previewPlan(.6,.6,.7,10);
+    expect(nextPreviewClick(tiny,0,0,120,{start:1.2,end:1.4}).elapsed).toBe(Infinity);
   });
 });
