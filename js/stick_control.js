@@ -1,5 +1,5 @@
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=8';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=9';
 import { ExerciseRecords } from './stick_control_records.js?v=3';
 import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
@@ -181,10 +181,9 @@ function notation(pattern) {
       const accent = pattern[n] === 'A';
       notes += '<g class="sc-note '+ (accent ? 'sc-accent' : 'sc-ghost') + '" data-note="' + n + '">' +
         '<rect class="sc-note-bg" x="' + (cx - 16) + '" y="7" width="32" height="89" rx="4"/>' +
-        '<ellipse class="sc-head" cx="' + cx + '" cy="50" rx="' + (accent ? 6.8 : 5.2) + '" ry="' + (accent ? 4.7 : 3.8) + '" transform="rotate(-18 ' + cx + ' 50)"/>' +
+        '<ellipse class="sc-head" cx="' + cx + '" cy="50" rx="6.8" ry="4.7" transform="rotate(-18 ' + cx + ' 50)"/>' +
         '<path class="sc-stem" d="M' + (cx - 5.5) + ' 50V81"/>' +
-        (accent ? '<path class="sc-accent-mark" d="M' + (cx-8) + ' 19 L' + (cx+8) + ' 24 L' + (cx-8) + ' 29"/>' :
-          '<path class="sc-ghost-mark" d="M' + (cx-8) + ' 43 q-5 7 0 14 M' + (cx+8) + ' 43 q5 7 0 14"/>') + '</g>';
+        (accent ? '<path class="sc-accent-mark" d="M' + (cx-8) + ' 19 L' + (cx+8) + ' 24 L' + (cx-8) + ' 29"/>' : '') + '</g>';
     } else {
       if (n % 4 === 0) beams += '<rect class="sc-beam" x="' + (cx + 5) + '" y="13" width="115" height="4"/>';
       notes += '<g class="sc-note" data-note="' + n + '">' +

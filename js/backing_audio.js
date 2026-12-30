@@ -1,6 +1,7 @@
 import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase } from './backing_range.js?v=4';
 import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
-import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL } from './constants.js';
+import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
+  constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST } from './constants.js';
 
 // No bundled tracks until new material has been approved.
 export const BUILTIN_TRACKS = Object.freeze([]);
@@ -99,12 +100,23 @@ export class BackingAudio {
         } else gain.connect(ctx.destination);
         return [key, gain];
       }));
+      // Optional exercise-specific snare levels route through the ordinary
+      // Drums master, so neither the soundfont samples nor MIDI velocities change.
+      for (const key of ['snareAccent', 'snareGhost']) {
+        if (!Object.hasOwn(this.volumes, key)) continue;
+        const gain = ctx.createGain();
+        gain.gain.value = this.volumes[key];
+        gain.connect(this.buses.drums);
+        this.buses[key] = gain;
+      }
     }
     return this.buses;
   }
   destinationFor(note, ctx) {
     const buses = this.mixer(ctx);
     if (!buses) return ctx.destination;
+    if (note === constant_OUR_MIDI_SNARE_ACCENT && buses.snareAccent) return buses.snareAccent;
+    if (note === constant_OUR_MIDI_SNARE_GHOST && buses.snareGhost) return buses.snareGhost;
     return note === constant_OUR_MIDI_METRONOME_1 || note === constant_OUR_MIDI_METRONOME_NORMAL ? buses.click : buses.drums;
   }
   setVolume(key, level) {

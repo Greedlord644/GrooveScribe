@@ -1,4 +1,4 @@
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=7';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN } from './backing_audio.js?v=8';
 import { createLoopEditor } from './backing_loop_editor.js?v=4';
 import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=4';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
@@ -41,7 +41,7 @@ async function requestDB(mode, method, value) {
   } finally { db.close(); }
 }
 
-export function normalizePreferences(saved = {}) {
+export function normalizePreferences(saved = {}, scope = 'groove') {
   const vol = (key, fallback) => Number.isFinite(saved.volumes?.[key]) ? clampVolume(key, saved.volumes[key]) : fallback;
   const track = String(saved.track || '');
   const musicVolumes = Object.create(null);
@@ -52,13 +52,14 @@ export function normalizePreferences(saved = {}) {
   // only to the track selected at the time, without changing others.
   if (!saved.musicVolumes && track) musicVolumes[track] = vol('music', 1);
   return { enabled: saved.enabled === true, track, musicVolumes, volumes: {
-    music: musicVolumes[track] ?? 1, drums: vol('drums', 1), click: vol('click', 1)
+    music: musicVolumes[track] ?? 1, drums: vol('drums', 1), click: vol('click', 1),
+    ...(scope === 'akcenty' ? {snareAccent: vol('snareAccent', 1), snareGhost: vol('snareGhost', 1)} : {})
   }};
 }
-function preferences(key) {
+function preferences(key, scope) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { }
-  return normalizePreferences(saved);
+  return normalizePreferences(saved, scope);
 }
 export function selectedMusicVolume(settings) {
   return settings.musicVolumes[settings.track] ?? 1;
@@ -87,11 +88,13 @@ function mixerRow(channel, label, max = 100) {
     <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
   </div>`;
 }
-const rhythmMixer = mixerRow('drums', 'Drums') + mixerRow('click', 'Metronome');
-
 export function installBackingTracks({ button, volumeButton, getTempo, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {} }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
-  const settings = preferences(key);
+  const settings = preferences(key, scope);
+  const isAkcenty = scope === 'akcenty';
+  const rhythmMixer = mixerRow('drums', isAkcenty ? 'Drums (master)' : 'Drums') +
+    (isAkcenty ? mixerRow('snareAccent', 'Snare Accent') + mixerRow('snareGhost', 'Ghost Notes') : '') +
+    mixerRow('click', 'Metronome');
   const dialog = document.createElement('dialog');
   dialog.className = 'backing-dialog';
   dialog.setAttribute('aria-labelledby', 'backing-title');
@@ -378,9 +381,11 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       if (field !== editing) field.value = percent;
     }
     if (volumeButton) {
-      const muted = settings.volumes.drums === 0 && settings.volumes.click === 0;
+      const muted = settings.volumes.click === 0 && (settings.volumes.drums === 0 ||
+        (isAkcenty && settings.volumes.snareAccent === 0 && settings.volumes.snareGhost === 0));
       volumeButton.classList.toggle('volume-muted', muted);
-      volumeButton.title = 'Volume · Drums ' + Math.round(settings.volumes.drums * 100) + '% · Metronome ' + Math.round(settings.volumes.click * 100) + '%';
+      volumeButton.title = 'Volume · Drums ' + Math.round(settings.volumes.drums * 100) + '% · Metronome ' + Math.round(settings.volumes.click * 100) + '%' +
+        (isAkcenty ? ' · Snare Accent ' + Math.round(settings.volumes.snareAccent * 100) + '% · Ghost Notes ' + Math.round(settings.volumes.snareGhost * 100) + '%' : '');
     }
   }
   function applyPercent(channel, value, editing = null) {
@@ -418,7 +423,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
     });
   }
   mixerReady=true;
-  for (const channel of ['music', 'drums', 'click']) syncVolume(channel);
+  for (const channel of Object.keys(settings.volumes)) syncVolume(channel);
   const form = $('backing-import'), fileInput = $('backing-file'), nameInput = $('backing-name');
   $('backing-import-toggle').addEventListener('click', () => { form.hidden = !form.hidden; });
   fileInput.addEventListener('change', () => {

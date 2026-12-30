@@ -282,3 +282,44 @@ describe('backing track groups',()=>{
     expect(trackGroupsForPicker([],tracks)).toEqual([['My Backing Tracks',tracks]]);
   });
 });
+
+describe('Akcenty snare mix', () => {
+  it('keeps individual settings only in Akcenty and preserves them across reloads', () => {
+    const defaults = normalizePreferences({}, 'akcenty');
+    expect(defaults.volumes.snareAccent).toBe(1);
+    expect(defaults.volumes.snareGhost).toBe(1);
+    const saved = normalizePreferences({volumes:{drums:.8, click:.9, snareAccent:.35, snareGhost:0}}, 'akcenty');
+    const restored = normalizePreferences(JSON.parse(JSON.stringify(saved)), 'akcenty');
+    expect(restored.volumes).toEqual({music:1, drums:.8, click:.9, snareAccent:.35, snareGhost:0});
+    expect(normalizePreferences(saved,'stick').volumes.snareAccent).toBeUndefined();
+    expect(normalizePreferences(saved,'groove').volumes.snareGhost).toBeUndefined();
+    expect(normalizePreferences({volumes:{snareAccent:2,snareGhost:-1}},'akcenty').volumes).toEqual({music:1,drums:1,click:1,snareAccent:1,snareGhost:0});
+  });
+  it('routes each snare sample to its independent gain under the same Drums master', async () => {
+    const {constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST, constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1} = await import('../js/constants.js');
+    const ctx = {currentTime:0,destination:{},createGain:()=>({
+      gain:{value:0,cancelScheduledValues(){},setTargetAtTime(value){this.value=value;}},
+      connect(target){this.target=target;}
+    })};
+    const settings=normalizePreferences({volumes:{drums:.8,snareAccent:.3,snareGhost:.7}},'akcenty');
+    const mixer = new BackingAudio({context:()=>ctx,status:()=>{},volumes:settings.volumes});
+    const accent=mixer.destinationFor(constant_OUR_MIDI_SNARE_ACCENT,ctx);
+    const ghost=mixer.destinationFor(constant_OUR_MIDI_SNARE_GHOST,ctx);
+    const drums=mixer.destinationFor(constant_OUR_MIDI_SNARE_NORMAL,ctx);
+    const click=mixer.destinationFor(constant_OUR_MIDI_METRONOME_1,ctx);
+    expect(accent.target).toBe(drums);
+    expect(ghost.target).toBe(drums);
+    expect(accent.gain.value).toBe(.3);
+    expect(ghost.gain.value).toBe(.7);
+    mixer.setVolume('snareAccent',0);
+    expect(accent.gain.value).toBe(0);
+    expect(ghost.gain.value).toBe(.7);
+    expect(drums.gain.value).toBe(.8);
+    expect(click.gain.value).toBe(1);
+    mixer.setVolume('snareAccent',1);
+    expect(accent.gain.value).toBe(1);
+    const regular = new BackingAudio({context:()=>ctx,status:()=>{},volumes:normalizePreferences().volumes});
+    expect(regular.destinationFor(constant_OUR_MIDI_SNARE_ACCENT,ctx)).toBe(regular.destinationFor(constant_OUR_MIDI_SNARE_NORMAL,ctx));
+    expect(regular.destinationFor(constant_OUR_MIDI_SNARE_GHOST,ctx)).toBe(regular.destinationFor(constant_OUR_MIDI_SNARE_NORMAL,ctx));
+  });
+});
