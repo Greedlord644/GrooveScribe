@@ -63,9 +63,9 @@ describe('Stick Control personal tempo records', () => {
     expect(result.cursor.exercise).toBe(5);
   });
   it('sanitizes stored records and keeps all 24 entries', () => {
-    const records = sanitizeRecords([80, -1, null, 301, '120', 'invalid']);
+    const records = sanitizeRecords([80, -1, null, 301, '120', 'invalid', 72.5, 20]);
     expect(records.length).toBe(24);
-    expect(records.slice(0,6)).toEqual([80,null,null,null,120,null]);
+    expect(records.slice(0,8)).toEqual([80,null,null,null,120,null,72.5,20]);
   });
 });
 

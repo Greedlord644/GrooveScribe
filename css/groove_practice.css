@@ -128,3 +128,6 @@ body.ladder-page #GrooveWriter { min-width: 0; min-height: 100vh; }
   .ladder-page #metronomeLabel { display: none; }
   .ladder-page #RightHandContent { padding-inline: 8px; }
 }
+
+/* Native audio tempos may have up to two decimal places. */
+#GrooveWriter .tempoTextField { width: 3.5em; }

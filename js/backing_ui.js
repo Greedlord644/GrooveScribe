@@ -1,3 +1,4 @@
+import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=10';
 import { createLoopEditor } from './backing_loop_editor.js?v=5';
 import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=5';
@@ -92,7 +93,7 @@ function mixerRow(channel, label, max = 100) {
     <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
   </div>`;
 }
-export function installBackingTracks({ button, volumeButton, getTempo, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {} }) {
+export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {} }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key, scope);
   const isAkcenty = scope === 'akcenty';
@@ -137,7 +138,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
       ${rhythmMixer}
       <button type="button" class="backing-reset-all">Reset volumes</button>
     </div>
-    <p class="backing-help">4/4 loops follow the practice tempo. Music starts after count-in, and stops with playback.</p>
+    <p class="backing-help">Selecting a track sets its original BPM. You can change the practice tempo afterwards. Music starts after count-in, and stops with playback.</p>
 
     <div class="backing-actions backing-bottom-actions"><button type="button" class="backing-done">Done</button></div>`;
   const volumeDialog = document.createElement('dialog');
@@ -197,6 +198,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   }
   function finishImport(){
     importDraft=null;form.reset();form.hidden=true;importBusy(false);
+    applySelectedTrackTempo(controller.track,setPracticeTempo);
     report('Saved in My Backing Tracks.');
   }
   function cancelImport(){
@@ -372,7 +374,11 @@ export function installBackingTracks({ button, volumeButton, getTempo, scope = '
   }
   enabled.addEventListener('change', () => updateEnabled(enabled.checked));
   selector.addEventListener('change', () => {
-    settings.track = selector.value;
+    const track=tracks.find(t=>t.id===selector.value);
+    if(!track)return;
+    pausePractice();
+    settings.track=track.id;
+    applySelectedTrackTempo(track,setPracticeTempo);
     applyTrackVolume(); saveSettings(); buttonState();renderGroups(); void loadSelected(true);
   });
   const mixers = [dialog, volumeDialog];
@@ -541,7 +547,7 @@ export function installGrooveBacking(writer) {
   document.getElementById('tempoAndProgress' + utils.grooveUtilsUniqueIndex)?.before(volumeButton);
   const { controller, prepareTempo } = installBackingTracks({
     volumeButton,
-    button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), scope: 'groove',
+    button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), setPracticeTempo: bpm => utils.setTempo(bpm), scope: 'groove',
     pausePractice: () => { if (utils.isPlaying()) utils.pauseMIDI_playback(); },
     onLoopChanged: () => { clock.begin(true); controller.stop(); }
   });

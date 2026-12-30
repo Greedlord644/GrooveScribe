@@ -63,7 +63,7 @@ describe('exact MIDI timing of mixed subdivisions', () => {
     }
   });
   it('keeps the backing music at beat 32 after the eight-bar intro and aligned across 125 bars', () => {
-    for (const bpm of [80, 145, 180, 280]) {
+    for (const bpm of [72.5, 80, 145, 180, 280]) {
       for (const frequency of [0, 4, 8, 16]) {
         const file = build(sandbox, {bpm,frequency});
         const data = new sandbox.Replayer(file, 1).getData();

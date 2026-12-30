@@ -8,14 +8,14 @@
 // re-exposes the public API on window for the inline HTML onclick handlers, and
 // builds the same dynamic DOM into placeholder containers after parse.
 
-import { GrooveWriter } from './groove_writer.js?v=12';
-import { GrooveUtils } from './groove_utils.js?v=9';
+import { GrooveWriter } from './groove_writer.js?v=13';
+import { GrooveUtils } from './groove_utils.js?v=10';
 import { grooves } from './grooves.js';
 import { installGroovePractice } from './groove_practice.js?v=2';
-import { installGrooveBacking } from './backing_ui.js?v=12';
+import { installGrooveBacking } from './backing_ui.js?v=13';
 import { installExercises } from './exercises.js?v=3';
 import { isLadderPage, ladderPageQuery, LADDER_PAGE, installLadderView } from './subdivision_ladder.js?v=1';
-import { installPersonalGrooves } from './personal_grooves.js?v=11';
+import { installPersonalGrooves } from './personal_grooves.js?v=12';
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.
@@ -29,7 +29,7 @@ if (ladderMode) {
   const params = new URLSearchParams(window.location.search);
   const tempo = Number(params.get('Tempo') || 80);
   const frequency = Number(params.get('MetronomeFreq') || 0);
-  const query = ladderPageQuery(Number.isFinite(tempo) ? Math.min(280, Math.max(20, tempo)) : 80,
+  const query = ladderPageQuery(Number.isFinite(tempo) ? Math.min(300, Math.max(20, tempo)) : 80,
     [0,4,8,16].includes(frequency) ? frequency : 0);
   history.replaceState(null, '', query + '&Mode=view&Exercise=' + LADDER_PAGE);
   document.body.classList.add('ladder-page');

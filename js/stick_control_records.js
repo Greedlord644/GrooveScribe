@@ -2,8 +2,9 @@ import { EXERCISES, REPETITIONS, NOTES_PER_EXERCISE } from './stick_control_data
 
 export function sanitizeRecords(saved, exerciseCount = EXERCISES.length) {
   return Array.from({length: exerciseCount}, (_, i) => {
-    const bpm = Number(saved?.[i]);
-    return Number.isInteger(bpm) && bpm >= 30 && bpm <= 300 ? bpm : null;
+    const value=saved?.[i];
+    const bpm = Number(value);
+    return value!==null && value!==undefined && String(value).trim()!=='' && Number.isFinite(bpm) && bpm >= 20 && bpm <= 300 ? Math.round(bpm*100)/100 : null;
   });
 }
 

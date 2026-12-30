@@ -36,9 +36,9 @@
         <div class="sc-tempo">
           <label for="sc-bpm">BPM</label>
           <button type="button" class="sc-tempo-step" id="sc-down" aria-label="Decrease tempo by 1 BPM">−</button>
-          <input type="number" id="sc-bpm" min="30" max="300" step="1" value="80">
+          <input type="number" id="sc-bpm" min="20" max="300" step="0.01" value="80">
           <button type="button" class="sc-tempo-step" id="sc-up" aria-label="Increase tempo by 1 BPM">+</button>
-          <input type="range" id="sc-tempo-slider" aria-label="Tempo slider" min="30" max="300" step="1" value="80">
+          <input type="range" id="sc-tempo-slider" aria-label="Tempo slider" min="20" max="300" step="1" value="80">
         </div>
         <div class="sc-modes" role="group" aria-label="Playback mode">
           <button type="button" id="sc-all" class="sc-mode" aria-pressed="true">Standard · 20×</button>
@@ -94,6 +94,6 @@
       <button value="done" class="sc-play">Done</button>
     </form>
   </dialog>
-  <script type="module" src="./js/stick_control.js?v=20"></script>
+  <script type="module" src="./js/stick_control.js?v=21"></script>
 </body>
 </html>

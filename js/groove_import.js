@@ -1,6 +1,6 @@
 // Import GrooveScribe links without depending on the original editor's storage.
 import { constant_MAX_MEASURES } from './constants.js';
-import { getGrooveDataFromUrlString, getQueryStringFromGrooveData } from './urlSerialization.js?v=5';
+import { getGrooveDataFromUrlString, getQueryStringFromGrooveData } from './urlSerialization.js?v=6';
 
 const fields = ['TimeSig','Div','Title','Author','Comments','Tempo','Swing','Measures','MetronomeFreq',
   'H','S','K','T1','T2','T3','T4','Stickings'];
@@ -47,7 +47,10 @@ export function parseGrooveQuery(search) {
   if (![4,6,8,12,16,24,32,48].includes(div)) throw Error('Unsupported note division.');
   const slots = div * Number(signature[1]) / Number(signature[2]);
   if (!Number.isInteger(slots) || slots < 1) throw Error('The division does not fit the time signature.');
-  intParam(values,'Tempo',80,20,400);
+  if(values.has('Tempo')){
+    const raw=values.get('Tempo'),n=Number(raw);
+    if(!/^\d+(?:\.\d{1,2})?$/.test(raw)||n<20||n>400)throw Error('Invalid Tempo in the groove link.');
+  }
   intParam(values,'Swing',0,0,100);
   intParam(values,'Measures',1,1,constant_MAX_MEASURES);
   if (![0,4,8,16].includes(intParam(values,'MetronomeFreq',0,0,16))) throw Error('Unsupported metronome frequency.');

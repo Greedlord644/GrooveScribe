@@ -5,6 +5,12 @@ import {constant_ABC_HH_Close,constant_ABC_SN_Flam,constant_ABC_SN_Drag,constant
 const query='?TimeSig=3/4&Div=16&Tempo=145&Measures=2&MetronomeFreq=8&Swing=17&Title=Test%20%2B%20Fill&Author=My%20Band&Comments=Play%20softly&H=|+xxx--------|------------|&S=|f---d-------|------------|&K=|o-----------|------------|&T1=|--o---------|------------|&T4=|------------|---------o--|&Stickings=|l-b---------|------------|';
 
 describe('portable share and import',()=>{
+  it('retains decimal native tempos in imported, saved and shared groove URLs',()=>{
+    const result=parseGrooveQuery(query.replace('Tempo=145','Tempo=72.5'));
+    expect(result.tempo).toBe(72.5);
+    expect(getGrooveDataFromUrlString(result.query).tempo).toBe(72.5);
+    expect(result.query.includes('Tempo=72.5')).toBe(true);
+  });
   it('imports all note lanes, text, meter, BPM, sticking and legacy literal plus signs',()=>{
     const result=parseGrooveLink('https://www.mikeslessons.com/groove/'+query);
     const data=getGrooveDataFromUrlString(result.query);

@@ -1,3 +1,4 @@
+import { practiceTempo } from './practice_tempo.js?v=1';
 // Javascript for the Groove Scribe HTML application
 // Groove Scribe is for drummers and helps create sheet music with an easy to use WYSIWYG groove editor.
 //
@@ -64,7 +65,7 @@ import {
   getQueryVariableFromString as _getQueryVariableFromString,
   getGrooveDataFromUrlString as _urlParse,
   getUrlStringFromGrooveData as _urlBuild,
-} from './urlSerialization.js?v=5';
+} from './urlSerialization.js?v=6';
 import {
   MIDI_build_midi_url_count_in_track as _MIDI_build_midi_url_count_in_track,
   MIDI_from_HH_Snare_Kick_Arrays as _MIDI_from_HH_Snare_Kick_Arrays,
@@ -161,7 +162,7 @@ function GrooveUtils() {
   root.noteCallback = null; //function triggered when a note is played
   root.playEventCallback = null; //triggered when the play button is pressed
   root.repeatCallback = null; //triggered when a groove is going to be repeated
-  root.tempoChangeCallback = null; //triggered when the tempo changes.  ARG1 is the new Tempo integer (needs to be very fast, it can get called a lot of times from the slider)
+  root.tempoChangeCallback = null; //triggered when the tempo changes.  ARG1 is the new tempo in BPM (needs to be very fast, it can get called a lot of times from the slider)
 
   root.visible_context_menu = false; // a single context menu can be visible at a time.
 
@@ -1390,17 +1391,10 @@ function GrooveUtils() {
     MIDI.Player.addListener(ourMIDICallback);
   }
 
-  root.getTempo = function () {
-    var tempoInput = document.getElementById('tempoInput' + root.grooveUtilsUniqueIndex);
-    var tempo = constant_DEFAULT_TEMPO;
-
-    if (tempoInput) {
-      tempo = parseInt(tempoInput.value, 10);
-      if (tempo < 19 && tempo > 281) tempo = constant_DEFAULT_TEMPO;
-    }
-
-    return tempo;
-  };
+  // The range slider retains whole-BPM steps for manual practice. The actual
+  // playback tempo is independent so a selected track can set e.g. 72.5 BPM.
+  var currentPracticeTempo = constant_DEFAULT_TEMPO;
+  root.getTempo = function () { return currentPracticeTempo; };
 
   // we need code to make the range slider colors update properly
   function updateRangeSlider(sliderID) {
@@ -1456,19 +1450,18 @@ function GrooveUtils() {
   // update the tempo string display
   // called by the oninput handler everytime the range slider changes
   root.tempoUpdate = function (tempo) {
-    document.getElementById('tempoTextField' + root.grooveUtilsUniqueIndex).value = '' + tempo;
+    currentPracticeTempo=practiceTempo(tempo,currentPracticeTempo);
+    document.getElementById('tempoInput' + root.grooveUtilsUniqueIndex).value = currentPracticeTempo;
+    document.getElementById('tempoTextField' + root.grooveUtilsUniqueIndex).value = String(currentPracticeTempo);
 
     updateRangeSlider('tempoInput' + root.grooveUtilsUniqueIndex);
     root.midiNoteHasChanged();
 
-    if (root.tempoChangeCallback) root.tempoChangeCallback(tempo);
+    if (root.tempoChangeCallback) root.tempoChangeCallback(currentPracticeTempo);
   };
 
   root.tempoUpdateFromTextField = function (event) {
-    var newTempo = event.target.value;
-
-    document.getElementById('tempoInput' + root.grooveUtilsUniqueIndex).value = newTempo;
-    root.tempoUpdate(newTempo);
+    root.tempoUpdate(event.target.value);
   };
 
   // update the tempo string display
@@ -1496,9 +1489,6 @@ function GrooveUtils() {
   };
 
   root.setTempo = function (newTempo) {
-    if (newTempo < 19 && newTempo > 281) return;
-
-    document.getElementById('tempoInput' + root.grooveUtilsUniqueIndex).value = newTempo;
     root.tempoUpdate(newTempo);
   };
 
@@ -1727,10 +1717,10 @@ function GrooveUtils() {
       '">' +
       '			<div class="tempoRow">' +
       '				<span class="tempoLabel">BPM</span>' +
-      '				<input type="text" for="tempo" class="tempoTextField" pattern="\\d+" id="tempoTextField' +
+      '				<input type="text" for="tempo" class="tempoTextField" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" id="tempoTextField' +
       root.grooveUtilsUniqueIndex +
       '" value="80"></input>' +
-      '				<input type=range min=30 max=300 value=90 class="tempoInput' +
+      '				<input type=range min=20 max=300 value=80 class="tempoInput' +
       (root.is_touch_device() ? ' touch' : '') +
       '" id="tempoInput' +
       root.grooveUtilsUniqueIndex +

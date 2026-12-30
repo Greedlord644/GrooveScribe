@@ -182,10 +182,7 @@ export function getGrooveDataFromUrlString(encodedURLData, config = {}) {
   myGrooveData.comments = getQueryVariableFromString('comments', '', encodedURLData);
   myGrooveData.comments = decodeURIComponent(myGrooveData.comments.replace(/\+/g, ' '));
 
-  myGrooveData.tempo = parseInt(
-    getQueryVariableFromString('tempo', constant_DEFAULT_TEMPO, encodedURLData),
-    10
-  );
+  myGrooveData.tempo = Number(getQueryVariableFromString('tempo', constant_DEFAULT_TEMPO, encodedURLData));
   if (isNaN(myGrooveData.tempo) || myGrooveData.tempo < 20 || myGrooveData.tempo > 400)
     myGrooveData.tempo = constant_DEFAULT_TEMPO;
 
