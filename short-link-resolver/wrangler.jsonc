@@ -1,0 +1,8 @@
+{
+  "name": "groovescribe-link-resolver",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-30",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}
