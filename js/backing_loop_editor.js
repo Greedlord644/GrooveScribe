@@ -1,11 +1,12 @@
-import { automaticLoopBeats } from './backing_audio.js?v=10';
-import { clamp, beatSeconds, boundarySeconds, beatLabel, durationLabel, normalizeRange,
-  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, remapAfterCut } from './backing_range.js?v=5';
+import { automaticLoopBeats } from './backing_audio.js?v=11';
+import { clamp, beatSeconds, barSeconds, boundarySeconds, beatLabel, durationLabel, normalizeRange, downbeatOrigin, validGridOrigin,
+  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewLeadAudio, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, remapAfterCut } from './backing_range.js?v=6';
 import { savedGrooves } from './backing_links.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
 const secs = n => Number(n).toFixed(3);
-const timeText = n => Math.floor(n / 60) + ':' + (n % 60).toFixed(2).padStart(5, '0');
+const timeText = n => (n<0?'−':'')+Math.floor(Math.abs(n)/60)+':'+(Math.abs(n)%60).toFixed(2).padStart(5,'0');
+const alignmentHelp='Shift the grid by beats or milliseconds. Click any downbeat and choose Make cursor beat 1 to align the entire track. Negative offsets add a silent pickup without changing the audio file.';
 
 // At 16× and above every quarter-note label must fit, including on long tracks.
 export function beatGridLayout(zoom, timeline, bpm, total, fullWidth=0) {
@@ -28,7 +29,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       <span data-loop="cursor" class="loop-cursor">0:00.00</span>
       <label>Snap <select data-loop="snap"><option value="4">Bar</option><option value="1">Quarter note</option><option value="0">Off</option></select></label>
       <label>Zoom <select data-loop="zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option><option value="64">64×</option><option value="128">128×</option><option value="256">256×</option></select></label>
-      <button type="button" data-loop="align-toggle" aria-expanded="false">Align first beat</button>
+      <button type="button" data-loop="align-toggle" aria-expanded="false">Align grid</button>
     </div>
     <div class="loop-wave-scroll" data-loop="scroll">
       <div class="loop-wave-content" data-loop="wave" role="group" aria-label="Audio waveform, drag to select or move loop">
@@ -43,14 +44,22 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     </div>
     <p class="loop-hint">Click to seek. Double-click to move the nearest loop boundary. Drag to select, move or resize.</p>
     <details class="loop-alignment" data-loop="alignment">
-      <summary>First beat alignment <span data-loop="alignment-summary"></span></summary>
+      <summary>Grid alignment <span data-loop="alignment-summary"></span></summary>
+      <div class="loop-alignment-controls loop-grid-shift">
+        <span class="loop-shift-label">Shift grid</span>
+        <button type="button" data-loop="beat-left" title="Move all grid lines one quarter note earlier">← 1 beat</button>
+        <button type="button" data-loop="beat-right" title="Move all grid lines one quarter note later">1 beat →</button>
+        <button type="button" data-loop="fine-left" title="Move grid 10 milliseconds earlier">−10 ms</button>
+        <button type="button" data-loop="fine-right" title="Move grid 10 milliseconds later">+10 ms</button>
+        <button type="button" data-loop="phase-cursor">Make cursor beat 1</button>
+      </div>
       <div class="loop-alignment-controls">
-        <label>First beat (s) <input data-loop="first-beat" type="number" min="0" step="0.001"></label>
-        <button type="button" data-loop="detect">Auto-detect</button>
-        <button type="button" data-loop="set-cursor">Set first beat at cursor</button>
+        <label>Bar 1 offset (s) <input data-loop="first-beat" type="number" step="0.001"></label>
+        <button type="button" data-loop="detect">Auto-detect onset</button>
+        <button type="button" data-loop="set-cursor">Set bar 1 at cursor</button>
         <button type="button" data-loop="zero">Reset to 0</button>
       </div>
-      <p class="backing-help" data-loop="alignment-help">Click the waveform at the first downbeat, then set the first beat at the cursor. This shifts the grid without modifying your audio. Verify with the preview metronome.</p>
+      <p class="backing-help" data-loop="alignment-help"></p>
     </details>
     <div class="loop-preview-controls">
       <button type="button" data-loop="play-start">↤ Play from start</button>
@@ -82,20 +91,26 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   let track, source, peaks, bpm, firstBeat, method, total, range, timeline, cursor = 0;
   let presets=[],cuts=[],activePreset=null,undoCut=null,saved=false;
   let lastClick = null;
-  let drag = null, preview = null, previewToken = 0, frame = 0, ticker = 0, saving = false;
+  let drag = null, preview = null, previewStarting=false, previewToken = 0, frame = 0, ticker = 0, saving = false;
   const clickNodes = new Set();
   const beatTime = beat => boundarySeconds(beat, firstBeat, bpm);
+  // Audio coordinates remain absolute. Only the displayed axis is extended
+  // to the left when the aligned bar 1 needs a virtual silent pickup.
+  const axisStart=()=>Math.min(0,firstBeat);
+  const axisSpan=()=>timeline-axisStart();
+  const axisFraction=t=>(t-axisStart())/axisSpan();
+  const axisTime=f=>axisStart()+f*axisSpan();
   wave.tabIndex=0;
   const focusEditor=()=>wave.focus({preventScroll:true});
   function setError(msg) { el('error').textContent = msg; }
   function updateCursor(value, follow = false) {
     if (!source) return;
-    cursor = clamp(value, 0, timeline);
+    cursor = clamp(value, axisStart(), timeline);
     const beat=Math.max(0,Math.floor((cursor-firstBeat)/beatSeconds(bpm)+1e-7));
     el('cursor').textContent = (cursor < firstBeat-.001 ? 'Before 1.1' : 'Bar '+(Math.floor(beat/4)+1)+' · Beat '+(beat%4+1)) + '  ·  ' + timeText(cursor) + ' / ' + timeText(timeline);
-    el('playhead').style.left = (cursor / timeline * 100) + '%';
+    el('playhead').style.left = (axisFraction(cursor)*100) + '%';
     if (follow && Number(el('zoom').value) > 1) {
-      const px = cursor / timeline * wave.getBoundingClientRect().width;
+      const px = axisFraction(cursor)*wave.getBoundingClientRect().width;
       if (px > scroll.scrollLeft + scroll.clientWidth - 24 || px < scroll.scrollLeft) {
         scroll.scrollLeft = px - scroll.clientWidth * .25;
       }
@@ -103,7 +118,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   }
   function updateWaveWidth() {
     const zoom=Number(el('zoom').value);
-    const {minWidth}=beatGridLayout(zoom,timeline,bpm,total);
+    const {minWidth}=beatGridLayout(zoom,axisSpan(),bpm,total);
     wave.style.width=(zoom*100)+'%';
     wave.style.minWidth=minWidth?minWidth+'px':'';
   }
@@ -123,24 +138,28 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     const waveMid=89,half=54;
     ctx.strokeStyle='#c9d3d9';ctx.beginPath();ctx.moveTo(0,waveMid+.5);ctx.lineTo(width,waveMid+.5);ctx.stroke();
     if(peaks){
-      const audioWidth=fullWidth*source.duration/timeline;
+      const audioStart=axisFraction(0)*fullWidth,audioWidth=fullWidth*source.duration/axisSpan();
+      if(audioStart>0){
+        ctx.fillStyle='#d5dee4';
+        ctx.fillRect(Math.max(0,-offset),23,Math.max(0,Math.min(width,audioStart-offset)),height-23);
+      }
       ctx.fillStyle='#52758b';
-      for(let x=0;x<width&&offset+x<audioWidth;x++){
-        const from=Math.min(peaks.positive.length-1,Math.floor((offset+x)/audioWidth*peaks.positive.length));
-        const end=Math.min(peaks.positive.length,Math.max(from+1,Math.ceil((offset+x+1)/audioWidth*peaks.positive.length)));
+      for(let x=Math.max(0,Math.floor(audioStart-offset));x<width&&offset+x<audioStart+audioWidth;x++){
+        const from=clamp(Math.floor((offset+x-audioStart)/audioWidth*peaks.positive.length),0,peaks.positive.length-1);
+        const end=Math.min(peaks.positive.length,Math.max(from+1,Math.ceil((offset+x+1-audioStart)/audioWidth*peaks.positive.length)));
         let lo=0,hi=0;
         for(let i=from;i<end;i++){lo=Math.min(lo,peaks.negative[i]);hi=Math.max(hi,peaks.positive[i]);}
         ctx.fillRect(x,waveMid-hi*half,1,Math.max(1,(hi-lo)*half));
       }
     }
-    const spacing=beatSeconds(bpm)/timeline*fullWidth;
-    const {font,showAllBeats:beatLabels}=beatGridLayout(Number(el('zoom').value),timeline,bpm,total,fullWidth);
+    const spacing=beatSeconds(bpm)/axisSpan()*fullWidth;
+    const {font,showAllBeats:beatLabels}=beatGridLayout(Number(el('zoom').value),axisSpan(),bpm,total,fullWidth);
     const barStride=Math.max(1,Math.ceil(43/(spacing*4)));
     ctx.font=font+'px Arial, sans-serif';
-    const first=Math.max(0,Math.floor((offset/fullWidth*timeline-firstBeat)/beatSeconds(bpm)));
-    const last=Math.min(total,Math.ceil(((offset+width)/fullWidth*timeline-firstBeat)/beatSeconds(bpm)));
+    const first=Math.max(0,Math.floor((axisTime(offset/fullWidth)-firstBeat)/beatSeconds(bpm)));
+    const last=Math.min(total,Math.ceil((axisTime((offset+width)/fullWidth)-firstBeat)/beatSeconds(bpm)));
     for(let beat=first;beat<=last;beat++){
-      const x=beatTime(beat)/timeline*fullWidth-offset,bar=beat%4===0;
+      const x=axisFraction(beatTime(beat))*fullWidth-offset,bar=beat%4===0;
       if(beatLabels||(bar&&(beat/4)%barStride===0)){
         ctx.fillStyle=bar?'#385361':'#71838e';ctx.fillText(beatLabel(beat),x+3,17);
       }
@@ -150,9 +169,9 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   }
   function renderRange() {
     const start = beatTime(range.start), end = beatTime(range.end);
-    selection.querySelector('.loop-range-label').hidden = (end - start) / timeline * wave.clientWidth < 44;
-    selection.style.left = (start / timeline * 100) + '%';
-    selection.style.width = ((end - start) / timeline * 100) + '%';
+    selection.querySelector('.loop-range-label').hidden = (end - start) / axisSpan() * wave.clientWidth < 44;
+    selection.style.left = (axisFraction(start)*100) + '%';
+    selection.style.width = ((end - start) / axisSpan() * 100) + '%';
     for(const side of ['start','end']){
       const beat=range[side];
       el(side+'-bar').value=Math.floor(beat/4)+1;
@@ -172,8 +191,12 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     el('undo-cut').disabled=!undoCut;
     el('cut-info').textContent=cuts.length ? cuts.length+' '+(cuts.length===1?'cut':'cuts')+' applied' : '';
     el('first-beat').value = secs(firstBeat);
+    el('first-beat').min = (-barSeconds(bpm)).toFixed(6);
     el('first-beat').max = Math.max(0, source.duration - .001).toFixed(3);
-    el('alignment-summary').textContent = ' · ' + secs(firstBeat) + ' s' + (method === 'auto' ? ' (auto)' : '');
+    for(const [key,delta] of [['beat-left',-beatSeconds(bpm)],['beat-right',beatSeconds(bpm)],['fine-left',-.01],['fine-right',.01]]){
+      el(key).disabled=!validGridOrigin(firstBeat+delta,source.duration,bpm);
+    }
+    el('alignment-summary').textContent = ' · ' + secs(firstBeat) + ' s' + (firstBeat<0?' (silent pickup)':method==='auto'?' (auto)':'');
     el('track-info').textContent = bpm + ' BPM · ' + durationLabel(total);
     updateCursor(cursor);
   }
@@ -195,19 +218,28 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     }
     renderRange(); setError('');
   }
-  function setFirstBeat(value, nextMethod = 'manual') {
-    stopPreview();
-    if (!Number.isFinite(value) || value < 0 || value >= source.duration) {
-      setError('First beat must be inside the audio file.'); renderRange(); return;
+  function setFirstBeat(value, nextMethod = 'manual', keepPosition = false) {
+    if(saving)return;
+    if (!validGridOrigin(value,source.duration,bpm)) {
+      setError('Bar 1 must be inside the audio file or up to one bar before it.'); renderRange(); return;
     }
-    firstBeat = Math.round(value * 1000) / 1000;
-    if (firstBeat >= source.duration) firstBeat = Math.max(0, Math.floor((source.duration - .001) * 1000) / 1000);
-    method = nextMethod; setError('');
+    const playing=!!preview||previewStarting;
+    stopPreview();
+    const position=cursor;
+    firstBeat=Math.abs(value)<1e-7?0:value;
+    method=nextMethod;setError('');
     updateGrid();presets=presets.map(p=>({...p,range:normalizeRange(p.range,total)}));
-    updateCursor(firstBeat,true);
+    updateCursor(keepPosition?position:firstBeat,true);
+    lastClick=null;
+    if(playing&&keepPosition)void startPreview();
+  }
+  function shiftGrid(delta){
+    setFirstBeat(firstBeat+delta,'manual',true);
+    el('alignment-help').textContent=alignmentHelp;
+    focusEditor();
   }
   function stopPreview(keepCursor = true) {
-    previewToken++;
+    previewToken++;previewStarting=false;
     if (preview) {
       if (keepCursor) updateCursor(previewPosition());
       for(const node of preview.nodes){try{node.stop();}catch{} node.disconnect();}
@@ -262,30 +294,33 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     scheduleClick();
   }
   async function startPreview(){
-    if(preview){stopPreview();return;}
+    if(preview||previewStarting){stopPreview();return;}
     stopPreview();const token=previewToken,ctx=controller.context();
     if(!ctx?.createBufferSource){setError('Audio preview is unavailable.');return;}
+    previewStarting=true;
     try{
       await ctx.resume();
       if(token!==previewToken||!dialog.open)return;
+      previewStarting=false;
       const from=beatTime(range.start),end=beatTime(range.end);
       const buffer=makeLoopBuffer(ctx,source,firstBeat,bpm,range,true);
-      const plan=previewPlan(cursor,from,end,source.duration,buffer.duration);
+      const plan=previewPlan(cursor,from,end,source.duration,buffer.duration,axisStart());
       const node=ctx.createBufferSource(),gain=ctx.createGain(),at=ctx.currentTime+.035;
       node.buffer=buffer;node.loop=true;node.loopStart=0;node.loopEnd=buffer.duration;
       gain.gain.value=1;node.connect(gain);gain.connect(controller.mixer(ctx).music);
       const nodes=[node];preview={ctx,nodes,gain,...plan,at,nextClick:null};
-      if(plan.leadDuration>0){
+      const leadPart=previewLeadAudio(plan,source.duration);
+      if(leadPart){
         const lead=ctx.createBufferSource();lead.buffer=source;lead.connect(gain);nodes.push(lead);
-        lead.start(at,plan.initialStart,plan.leadDuration);
+        lead.start(at+leadPart.delay,leadPart.offset,leadPart.duration);
       }
       node.start(at+plan.leadDuration,plan.loopOffset);el('play').textContent='❚❚ Pause';
       resetClickSchedule();ticker=setInterval(scheduleClick,30);tickPreview();setError('');
-    }catch(e){stopPreview();setError('Could not preview audio: '+e.message);}
+    }catch(e){if(token===previewToken){stopPreview();setError('Could not preview audio: '+e.message);}}
   }
   function point(e) {
     const rect = wave.getBoundingClientRect();
-    return clamp((e.clientX - rect.left) / rect.width * timeline, 0, timeline);
+    return axisTime(clamp((e.clientX-rect.left)/rect.width,0,1));
   }
   const fractionalBeat=t=>(t-firstBeat)/beatSeconds(bpm);
   const snapStep=()=>Number(el('snap').value);
@@ -357,7 +392,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   firstField.addEventListener('change',()=>setFirstBeat(firstField.valueAsNumber));
   firstField.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();firstField.blur();}});
   el('zoom').addEventListener('change', () => {
-    const center = cursor / timeline;
+    const center = axisFraction(cursor);
     updateWaveWidth();
     scroll.scrollLeft = center * wave.clientWidth - scroll.clientWidth / 2;
     drawWave(); renderRange(); focusEditor(); lastClick=null;
@@ -368,7 +403,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
   el('play-start').addEventListener('click', () => {
     stopPreview(false);
     scroll.scrollLeft=0;
-    updateCursor(0,true);
+    updateCursor(axisStart(),true);
     lastClick=null;focusEditor();
     void startPreview();
   });
@@ -388,10 +423,19 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
       ? 'Clear leading silence detected. Estimated onset; verify with the preview metronome.'
       : 'No clear onset detected. Existing first beat kept; use the cursor to align manually.';
   });
+  el('beat-left').addEventListener('click',()=>shiftGrid(-beatSeconds(bpm)));
+  el('beat-right').addEventListener('click',()=>shiftGrid(beatSeconds(bpm)));
+  el('fine-left').addEventListener('click',()=>shiftGrid(-.01));
+  el('fine-right').addEventListener('click',()=>shiftGrid(.01));
+  el('phase-cursor').addEventListener('click',()=>{
+    setFirstBeat(downbeatOrigin(previewPosition(),bpm),'manual',true);
+    el('alignment-help').textContent=alignmentHelp;focusEditor();
+  });
   el('zero').addEventListener('click', () => setFirstBeat(0));
   el('set-cursor').addEventListener('click', () => { const position = previewPosition(); setFirstBeat(position); });
   el('cut').addEventListener('click',()=>{
     if(saving||range.end-range.start>=total)return;
+    if(beatTime(range.start)<-1e-7){setError('The selected range includes virtual silence. Select only real audio to delete.');return;}
     if(!window.confirm('Delete '+describeRange(range)+' from this track? Saved loops will be adjusted; loops fully inside the cut will be removed. You can undo before saving.'+(isOffGrid({start:0,end:range.end-range.start})?' This cut is not a whole number of beats and will shift the following music off the grid.':'')))return;
     stopPreview();
     try{
@@ -477,7 +521,7 @@ export function createLoopEditor({ controller, onSave, onClose = () => {} }) {
     cursor = boundarySeconds(range.start, firstBeat, bpm);
     el('name').textContent = track.name; el('zoom').value = '1'; el('snap').value = isOffGrid(range)||track.snapMode===0?'0':total<4||track.snapMode===1||(range.start%4!==0 || (range.end%4!==0 && !(range.start===0&&range.end===total)))?'1':'4'; lastClick=null; wave.style.width = '100%';
     el('alignment').open = false; el('click').checked = false;
-    el('alignment-help').textContent = 'Click the waveform at the first downbeat, then set the first beat at the cursor. This shifts the grid without modifying your audio. Verify with the preview metronome.';
+    el('alignment-help').textContent = alignmentHelp;
     setError(''); peaks = waveformPeaks(source);
     dialog.showModal(); updateGrid(); scroll.scrollLeft = 0; focusEditor();
     return true;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { downbeatOrigin, validGridOrigin, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -428,5 +428,48 @@ describe('free loop editing and first-beat alignment',()=>{
     expect(b.beat).toBe(2); expect(b.elapsed).toBeCloseTo(2.125);
     const tiny=previewPlan(.6,.6,.7,10);
     expect(nextPreviewClick(tiny,0,0,120,{start:1.2,end:1.4}).elapsed).toBe(Infinity);
+  });
+});
+
+describe('non-destructive track grid alignment',()=>{
+  it('moves an old beat 3 onto a downbeat at 119 BPM without changing tempo',()=>{
+    const bpm=119,beat=60/bpm;
+    const oldBeat3=2*beat,origin=-2*beat;
+    expect((oldBeat3-origin)/beat).toBeCloseTo(4,8);
+    expect(beatLabel(Math.round((oldBeat3-origin)/beat))).toBe('2.1');
+    expect(downbeatOrigin(oldBeat3,bpm)).toBeCloseTo(origin,8);
+    expect(downbeatOrigin(oldBeat3+17*4*beat,bpm)).toBeCloseTo(origin,8);
+    expect(downbeatOrigin(4*beat,bpm)).toBe(0);
+    expect(validGridOrigin(origin,300,bpm)).toBe(true);
+    expect(validGridOrigin(-5*beat,300,bpm)).toBe(false);
+  });
+  it('preserves the full recording with a silent pickup in the loop buffer',()=>{
+    const audio=audioFixture(4000,1000,i=>.1+i/10000);
+    const ctx=fakeContext(audio);
+    const origin=-1,bpm=120;
+    const total=automaticLoopBeats(audio.duration,bpm,origin);
+    expect(total).toBe(10);
+    expect(automaticLoopBars(audio.duration,bpm,origin)).toBe(3);
+    const loop=makeLoopBuffer(ctx,audio,origin,bpm,{start:0,end:total},false);
+    expect(loop.duration).toBe(5);
+    expect(loop.getChannelData(0).slice(0,1000).every(v=>v===0)).toBe(true);
+    expect(loop.getChannelData(0).slice(1000)).toEqual(audio.getChannelData(0));
+    const later=makeLoopBuffer(ctx,audio,origin,bpm,{start:4,end:8},false);
+    expect(later.getChannelData(0)).toEqual(audio.getChannelData(0).slice(1000,3000));
+    expect(()=>makeLoopBuffer(ctx,audio,origin,bpm,{start:0,end:1},false)).toThrow();
+  });
+  it('previews from the virtual pickup and schedules only real audio before a later loop',()=>{
+    const plan=previewPlan(-1,3,5,10,2,-1);
+    expect(plan.initialStart).toBe(-1);
+    expect(plan.leadDuration).toBe(4);
+    expect(previewLeadAudio(plan,10)).toEqual({delay:1,offset:0,duration:3});
+    expect(previewPositionAt(plan,0)).toBe(-1);
+    expect(previewPositionAt(plan,4)).toBe(3);
+    expect(previewPositionAt(plan,6)).toBe(3);
+    expect(nextPreviewClick(plan,0,-1,120,{start:8,end:12})).toEqual({elapsed:0,beat:0});
+    const whole=previewPlan(-1,-1,9,9,10,-1);
+    expect(previewLeadAudio(whole,9)).toBe(null);
+    expect(previewPositionAt(whole,1)).toBe(0);
+    expect(previewPositionAt(whole,10)).toBe(-1);
   });
 });

@@ -153,3 +153,7 @@
 .loop-wave-toolbar [data-loop=align-toggle] { font-size: 12px; padding: 5px 8px; white-space: nowrap; }
 .loop-alignment { margin: 7px 0 10px; padding-top: 7px; }
 .loop-fields[data-loop=time-fields] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+.loop-grid-shift { align-items:center; }
+.loop-shift-label { color:#53636b; font-size:12px; font-weight:bold; }
+.loop-grid-shift [data-loop="phase-cursor"] { color:#214d68; background:#e9f2f8; border-color:#94b4c8; }

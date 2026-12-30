@@ -1,4 +1,4 @@
-import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase } from './backing_range.js?v=5';
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase, validGridOrigin } from './backing_range.js?v=6';
 import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
   constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST } from './constants.js';
@@ -14,14 +14,14 @@ export const loopLength = (bars, bpm) => bars * 4 * 60 / bpm;
 export function automaticLoopBars(duration, bpm, start = 0) {
   const available = duration - start;
   if (!Number.isFinite(available) || available <= 0 ||
-      !Number.isFinite(bpm) || bpm <= 0 || !Number.isFinite(start) || start < 0) {
-    throw Error('First beat must be inside the audio file.');
+      !Number.isFinite(bpm) || bpm <= 0 || !validGridOrigin(start,duration,bpm)) {
+    throw Error('First beat must be within the audio file or one bar before it.');
   }
   return Math.max(1, Math.ceil((available - .05) / loopLength(1, bpm)));
 }
 export function automaticLoopBeats(duration, bpm, start = 0) {
   const available=duration-start;
-  if (!Number.isFinite(available) || available<=0 || !Number.isFinite(bpm) || bpm<=0 || !Number.isFinite(start) || start<0) throw Error('First beat must be inside the audio file.');
+  if (!Number.isFinite(available) || available<=0 || !Number.isFinite(bpm) || bpm<=0 || !validGridOrigin(start,duration,bpm)) throw Error('First beat must be within the audio file or one bar before it.');
   return Math.max(1,Math.ceil((available-.05)*bpm/60));
 }
 export const mod = (x, n) => ((x % n) + n) % n;

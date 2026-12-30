@@ -2,6 +2,17 @@
 // used bars; migrate them once so existing recordings retain their selection.
 export const beatSeconds = bpm => 60 / bpm;
 export const barSeconds = bpm => 240 / bpm;
+// A downbeat chosen anywhere in the song defines a repeating four-beat
+// grid. Extrapolate backwards to bar 1 at or before audio time zero.
+export function downbeatOrigin(seconds,bpm) {
+  const bar=barSeconds(bpm);
+  if(!Number.isFinite(seconds)||!Number.isFinite(bar)||bar<=0)throw Error('Choose a valid downbeat.');
+  const origin=seconds-Math.ceil(seconds/bar-1e-9)*bar;
+  return Math.abs(origin)<1e-7?0:origin;
+}
+export function validGridOrigin(seconds,duration,bpm) {
+  return Number.isFinite(seconds)&&seconds>=-barSeconds(bpm)-1e-7&&seconds<duration;
+}
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 export const boundarySeconds = (beat, firstBeat, bpm) => firstBeat + beat * beatSeconds(bpm);
 export const snapBeat = (seconds, firstBeat, bpm, total) =>
@@ -55,13 +66,20 @@ export function selectSnapped(a, b, total, step = 4) {
 
 // The one-shot prelude plays from the cursor to the loop (or to EOF when
 // the cursor is beyond it). Then the separate loop source repeats on-grid.
-export function previewPlan(cursor, from, end, duration, length=end-from) {
-  const initialStart=clamp(cursor,0,duration);
+export function previewPlan(cursor, from, end, duration, length=end-from, earliest=0) {
+  const initialStart=clamp(cursor,earliest,duration);
   const leadDuration=initialStart<from ? from-initialStart
     : initialStart>=end ? Math.max(0,duration-initialStart) : 0;
   const loopOffset=initialStart>=from && initialStart<end && initialStart<duration
     ? clamp(initialStart-from,0,Math.max(0,length-1e-7)) : 0;
   return {initialStart,leadDuration,from,length,loopOffset};
+}
+// The prelude may start in a virtual silent pickup. Only schedule the
+// portion backed by real audio; the loop still enters at the planned time.
+export function previewLeadAudio(p,duration) {
+  const offset=Math.max(0,p.initialStart);
+  const end=Math.min(duration,p.initialStart+p.leadDuration);
+  return end>offset?{delay:offset-p.initialStart,offset,duration:end-offset}:null;
 }
 export function previewPositionAt(p,elapsed) {
   const t=Math.max(0,elapsed);
@@ -193,17 +211,19 @@ export function makeLoopBuffer(ctx, source, firstBeat, bpm, range, fadeEnds = tr
   const rate = source.sampleRate;
   const start = Math.round(boundarySeconds(range.start, firstBeat, bpm) * rate);
   const length = Math.round((range.end - range.start) * beatSeconds(bpm) * rate);
-  if (start < 0 || start >= source.length || length < 1) throw Error('The selected loop is outside the audio file.');
+  const sourceStart=Math.max(0,start),pickup=Math.max(0,-start);
+  const audible=Math.min(length-pickup,source.length-sourceStart);
+  if (length<1||audible<=0) throw Error('The selected loop is outside the audio file.');
   const buffer = ctx.createBuffer(Math.min(2, source.numberOfChannels), length, rate);
   for (let c = 0; c < buffer.numberOfChannels; c++) {
     const dst = buffer.getChannelData(c);
-    dst.set(source.getChannelData(c).subarray(start, start + length));
+    // Negative grid origin is virtual silence, not a destructive audio edit.
+    dst.set(source.getChannelData(c).subarray(sourceStart,sourceStart+audible),pickup);
     if (fadeEnds) {
-      const audible = Math.min(length, source.length - start);
       const fade = Math.min(Math.round(rate * .004), audible >> 1);
       for (let j = 0; j < fade; j++) {
         const w = j / fade;
-        dst[j] *= w; dst[audible - 1 - j] *= w;
+        dst[pickup+j] *= w; dst[pickup+audible - 1 - j] *= w;
       }
     }
   }
