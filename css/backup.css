@@ -1,0 +1,27 @@
+.gs-backup{width:min(650px,calc(100vw - 32px));max-height:90vh;overflow:auto;background:#fff;color:#222;padding:22px;border:1px solid #bbb;border-radius:8px;box-shadow:0 12px 45px #0005;font:14px/1.45 Arial,sans-serif;text-align:left;box-sizing:border-box}
+.gs-backup::backdrop{background:#0007}
+.gs-backup h2,.gs-backup h3,.gs-backup p{margin:0 0 10px}
+.gsb-heading,.gsb-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gsb-heading h2{font-size:22px}
+.gsb-close{font-size:24px!important;border:none!important;background:transparent!important;cursor:pointer;padding:0 5px!important}
+.gsb-section{border-top:1px solid #ddd;padding:16px 0}
+.gsb-title h3,.gsb-section h3{font-size:17px}
+#gsb-badge{background:#eee;border-radius:5px;padding:4px 8px;font-size:12px;white-space:nowrap}
+#gsb-badge.gsb-good{background:#e2f2e7;color:#24653c}
+.gsb-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.gs-backup button:not(.gsb-close),#sc-backup{background:#f5f5f5;color:#222;border:1px solid #aaa;border-radius:4px;padding:8px 11px;font:inherit;cursor:pointer}
+.gs-backup button:disabled{opacity:.5;cursor:default}
+.gs-backup button:not(:disabled):hover,#sc-backup:hover{background:#e4e9ec}
+.gsb-toggle{display:flex;align-items:center;gap:7px;margin:10px 0}
+.gsb-usage{margin:14px 0}
+.gsb-usage strong{font-size:22px}
+.gsb-meter{height:9px;background:#e6e6e6;border-radius:6px;overflow:hidden;margin:6px 0}
+.gsb-meter i{display:block;height:100%;background:#3e925a}
+.gsb-meter i.gsb-warning{background:#d59018}
+.gsb-stats{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:12px 0}
+.gsb-stats dd{margin:0;font-weight:600}
+.gs-backup select{box-sizing:border-box;width:100%;padding:8px;border:1px solid #aaa;border-radius:4px;background:white;color:#222;margin:6px 0}
+.gsb-note{font-size:13px;color:#666}
+#gsb-status{font-weight:bold;min-height:1.4em}
+.gs-backup .gsb-error{color:#a62320}
+#backupMenuItem[data-backup-error="true"],#sc-backup[data-backup-error="true"]{color:#b45309}

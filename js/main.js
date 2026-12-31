@@ -1,3 +1,4 @@
+import { installBackup } from './backup_ui.js?v=1';
 // Modified 2026-12-29: initialize the personal groove library and practice navigation.
 // ES-module entry point for the Groove Scribe authoring app (index.html).
 //
@@ -120,4 +121,5 @@ window.addEventListener('load', function () {
   myGrooveWriter.runsOnPageLoad();
   installGroovePractice(myGrooveWriter);
   installGrooveBacking(myGrooveWriter);
+  installBackup({isPlaying:()=>utils.isPlaying()});
 });
