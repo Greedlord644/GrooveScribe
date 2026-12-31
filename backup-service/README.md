@@ -35,7 +35,9 @@ still incur fees. If an interrupted upload leaves orphan chunks or an abandoned
 `_backup_write_lock`, an administrator should investigate before deleting any
 objects. Never purge snapshots or audio blindly.
 
-Automatic changes are checked while GrooveScribe is visible and not playing;
+The browser checks for changes locally, without network operations.
+Changed data is sent automatically at most every 15 minutes while GrooveScribe
+is visible and not playing;
 no background backup runs when the site is closed. Sign-in must be renewed when
 the Access session expires. First choose Back Up Now on the browser containing
 your data, or choose Restore Selected on a new browser. An empty or divergent

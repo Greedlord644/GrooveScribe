@@ -1,6 +1,6 @@
 import {localValues,readTracks,makeSnapshot,materialize,applySnapshot,counts,assertManifest,sha256} from './backup_data.js?v=1';
 import {snapshotZip,readSnapshotZip} from './backup_zip.js?v=1';
-import {BACKUP_API,BACKUP_LOGIN} from './backup_config.js?v=1';
+import {BACKUP_API,BACKUP_LOGIN} from './backup_config.js?v=2';
 const STATE='gsbackup.state.v1', TOKEN='gsbackup.session.v1';
 const saved=()=>{try{return JSON.parse(localStorage.getItem(STATE)||'{}')||{};}catch{return {};}};
 const save=patch=>localStorage.setItem(STATE,JSON.stringify({...saved(),...patch}));
@@ -10,6 +10,7 @@ const sizeLabel=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(1)+' M
 const dateLabel=s=>s?new Date(s).toLocaleString():'—';
 const pct=(n,total)=>total?Math.round(n*100/total):100;
 const pauseMessage='Backup postponed until practice stops.';
+const AUTO_INTERVAL=15*60*1000;
 function loadSession(token){
   const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
   if(!Number.isFinite(payload.exp)||payload.exp*1000<=Date.now()||typeof payload.email!=='string')throw Error('Sign-in expired. Try again.');
@@ -79,7 +80,7 @@ export function installBackup({isPlaying=()=>false}={}){
     el('cap').textContent=used>=9.5e9?'Capacity limit reached. Existing backups are kept.':used>=9e9?'More than 90% used. New uploads stop at 9.5 GB.':used>=8e9?'More than 80% used. New uploads stop at 9.5 GB.':'New uploads stop at 9.5 GB.';
     el('count').textContent=remote?String(remote.versionCount??remote.versions.length):'—';
     const conflict=remote?.latest&&config.base!==remote.latest.id;
-    el('cloud-note').textContent=connectionError||(!connected&&config.auto?'Automatic backup needs sign-in.':conflict?'Cloud has a backup from another browser or a newer version. Restore it, or explicitly back up this browser as a new version.':connected&&config.auto?'Changes are checked automatically after practice stops.':'');
+    el('cloud-note').textContent=connectionError||(!connected&&config.auto?'Automatic backup needs sign-in.':conflict?'Cloud has a backup from another browser or a newer version. Restore it, or explicitly back up this browser as a new version.':connected&&config.auto?'Changes are checked after practice stops. New automatic backups run at most once every 15 minutes.':'');
     el('cloud-note').classList.toggle('gsb-error',!!connectionError||!!conflict);
     el('auto').checked=config.auto===true;
     const selected=el('history').value;
@@ -125,13 +126,22 @@ export function installBackup({isPlaying=()=>false}={}){
     if(!manual&&(!shouldContinue()||document.querySelector('dialog[open]:not(#gs-backup)')))return;
     if(!getToken()||!available)return;
     await task(()=>lockTask(async()=>{
+      const config=saved();
+      // A local fingerprint check costs no Worker calls or R2 operations.
+      const snap=await snapshot({automatic:!manual});
+      if(!manual&&config.base&&config.last?.fingerprint===snap.manifest.fingerprint){
+        status('Backup is up to date.');return;
+      }
+      if(!manual){
+        if(Date.now()-(config.lastAutoAttempt||0)<AUTO_INTERVAL)return;
+        save({lastAutoAttempt:Date.now()});
+      }
       await refresh();
-      const latest=remote.latest,config=saved();
+      const latest=remote.latest;
       if(latest&&latest.id!==config.base&&!manual){
         connectionError='Cloud backup is newer or this browser has not been linked. Open Backup & Restore to continue.';
         return;
       }
-      const snap=await snapshot({automatic:!manual});
       if(latest?.fingerprint===snap.manifest.fingerprint){
         save({base:latest.id,last:latest});connectionError='';status('Backup is up to date.');return;
       }
@@ -198,7 +208,7 @@ export function installBackup({isPlaying=()=>false}={}){
     if(!confirm('Restore backup from '+dateLabel(manifest.createdAt)+'?\n\n'+c.grooves+' grooves, '+c.groups+' groups, '+c.tracks+' backing tracks, '+c.loops+' saved loops.\n\nThis will replace GrooveScribe data in this browser. Close other GrooveScribe tabs first.'))return;
     const tracks=await materialize(manifest,source.getChunk,progress('Verifying backup audio…'));
     const current=await snapshot({cacheHashes:false});
-    if(current.manifest.fingerprint===manifest.fingerprint){status('This browser already matches the backup.');if(id)save({base:id,last:remote?.versions.find(v=>v.id===id)||{id,createdAt:manifest.createdAt},auto:true});return;}
+    if(current.manifest.fingerprint===manifest.fingerprint){status('This browser already matches the backup.');if(id)save({base:id,last:remote?.versions.find(v=>v.id===id)||{id,createdAt:manifest.createdAt},auto:id===remote?.latest?.id});return;}
     if(Object.keys(current.manifest.settings).length||current.manifest.tracks.length){
       // A portable independent recovery file is made before replacing anything.
       await fullZip(current,'-before-restore');
@@ -243,10 +253,11 @@ export function installBackup({isPlaying=()=>false}={}){
     if(!getToken()){connectionError='Automatic backup needs sign-in.';render();return;}
     // Do not repeatedly upload an unchanged snapshot. This timer also covers
     // IndexedDB track/loop changes in the current tab.
-    if(Date.now()-lastProbe<30000)return;lastProbe=Date.now();
+    if(Date.now()-lastProbe<60000)return;lastProbe=Date.now();
+    if(Date.now()-(saved().lastAutoAttempt||0)<AUTO_INTERVAL)return;
     void backUp(false);
   }
-  setInterval(autoCheck,45000);
+  setInterval(autoCheck,60000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')autoCheck();});
   window.addEventListener('online',autoCheck);
   window.addEventListener('storage',e=>{if(e.key===STATE||e.key===TOKEN)render();});
