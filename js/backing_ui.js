@@ -1,3 +1,4 @@
+import { createTrackPicker } from './backing_track_picker.js?v=1';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=13';
@@ -129,7 +130,15 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   dialog.innerHTML = `
     <div class="backing-heading"><h2 id="backing-title">Backing Tracks</h2><button type="button" class="backing-close" aria-label="Close">✕</button></div>
     <label class="backing-enable"><input type="checkbox" id="backing-enable"> Enable music during practice</label>
-    <label class="backing-field">Track <select id="backing-track"></select></label>
+    <div class="backing-field">
+      <span id="backing-track-label">Track</span>
+      <div class="backing-picker" id="backing-picker">
+        <button type="button" class="backing-picker-trigger" id="backing-track" aria-labelledby="backing-track-label backing-track-value" aria-expanded="false" aria-controls="backing-track-options" disabled>
+          <span id="backing-track-value">Loading tracks…</span><span class="backing-picker-arrow" aria-hidden="true"></span>
+        </button>
+        <div class="backing-picker-panel" id="backing-track-options" role="group" aria-labelledby="backing-track-label" hidden></div>
+      </div>
+    </div>
     <div class="backing-actions backing-track-actions">
       <button type="button" id="backing-import-toggle">Import audio</button>
       <button type="button" id="backing-rename" hidden>Rename</button>
@@ -179,7 +188,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     <div class="backing-actions"><button type="button" class="backing-done">Done</button></div>`;
   document.body.append(dialog, volumeDialog);
   const $ = id => dialog.querySelector('#' + id);
-  const status = $('backing-status'), selector = $('backing-track'), enabled = $('backing-enable');
+  const status = $('backing-status'), enabled = $('backing-enable');
+  const picker = createTrackPicker({root:$('backing-picker'),trigger:$('backing-track'),panel:$('backing-track-options'),label:$('backing-track-value'),onSelect:chooseTrack});
   const controller = new BackingAudio({
     context: () => globalThis.MIDI?.Player?.ctx,
     status: (text, error = false) => { status.textContent = text; status.dataset.error = String(error); },
@@ -316,7 +326,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     $('backing-new-group').disabled=importing||applying;
     $('backing-import-toggle').disabled=importing||applying;
     enabled.disabled = importing || applying || !tracks.length;
-    selector.disabled = importing || applying || !tracks.length;
+    picker.setDisabled(importing || applying || !tracks.length);
+    picker.updateSelection(settings.track);
     $('backing-delete').disabled=importing||applying||!!loading;
     updateLoopInfo();renderGroups();
   }
@@ -333,25 +344,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       }
       saveSettings();
     }
-    selector.replaceChildren();
-    if (!tracks.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = recoveredTracks ? 'No tracks imported' : 'Loading tracks…';
-      selector.append(opt);
-    }
-    for (const [label, group] of [['Built-in tracks', tracksByDescendingBpm(BUILTIN_TRACKS)], ...trackGroupsForPicker(groups,imported)]) {
-      if (!group.length) continue;
-      const optgroup = document.createElement('optgroup'); optgroup.label = label;
-      for (const track of group) {
-        const opt = document.createElement('option');
-        opt.value = track.id;
-        opt.textContent = track.name + (track.genre ? ' — ' + track.genre : '') + ' · ' + track.bpm + ' BPM';
-        optgroup.append(opt);
-      }
-      selector.append(optgroup);
-    }
-    selector.value = settings.track;
+    picker.render([['Built-in tracks',tracksByDescendingBpm(BUILTIN_TRACKS)],...trackGroupsForPicker(groups,imported)],settings.track,recoveredTracks?'No tracks imported':'Loading tracks…');
     applyTrackVolume(); saveSettings();
     buttonState();renderGroups();
   }
@@ -421,14 +414,14 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     modal.addEventListener('keydown', e => e.stopPropagation());
   }
   enabled.addEventListener('change', () => updateEnabled(enabled.checked));
-  selector.addEventListener('change', () => {
-    const track=tracks.find(t=>t.id===selector.value);
+  function chooseTrack(id) {
+    const track=tracks.find(t=>t.id===id);
     if(!track)return;
     pausePractice();
     settings.track=track.id;
     applySelectedTrackTempo(track,setPracticeTempo);
     applyTrackVolume(); saveSettings(); buttonState();renderGroups(); void loadSelected(true);
-  });
+  }
   const mixers = [dialog, volumeDialog];
   const sliders = mixers.flatMap(modal => [...modal.querySelectorAll('[data-channel]')]);
   const numericFields = mixers.flatMap(modal => [...modal.querySelectorAll('[data-percent]')]);

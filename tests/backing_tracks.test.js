@@ -1,3 +1,4 @@
+import { initialExpandedSection, trackPickerLabel } from '../js/backing_track_picker.js';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
 import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, remapTempoRange, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
@@ -577,5 +578,21 @@ describe('editing a backing track original tempo',()=>{
     expect(await audio.load({name:'Tempo fix',file,bpm:103.15,start:0,rangeVersion:2,loopRange:{start:4,end:8}})).toBe(true);
     expect(audio.track.bpm).toBe(103.15);
     expect(audio.buffer.duration).toBeCloseTo(240/103.15,3);
+  });
+});
+
+describe('collapsible backing track picker',()=>{
+  it('only expands the first group containing the current track by default',()=>{
+    const track={id:'a',name:'A',bpm:145},other={id:'b',name:'B',bpm:103};
+    const sections=[['Band',[other]],['Practice',[track]],['Favorites',[track]]];
+    expect(initialExpandedSection(sections,'a')).toBe(1);
+    expect(initialExpandedSection(sections,'b')).toBe(0);
+    expect(initialExpandedSection(sections,'missing')).toBe(-1);
+    expect(initialExpandedSection([sections[0]],'missing')).toBe(0);
+    expect(initialExpandedSection([],'')).toBe(-1);
+  });
+  it('preserves the current label including fractional BPM and optional genre',()=>{
+    expect(trackPickerLabel({name:'Track A',bpm:72.5})).toBe('Track A · 72.5 BPM');
+    expect(trackPickerLabel({name:'Track B',bpm:145,genre:'Rock'})).toBe('Track B — Rock · 145 BPM');
   });
 });
