@@ -1,4 +1,4 @@
-import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousBarPhase, validGridOrigin } from './backing_range.js?v=8';
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousEvenBarPhase, validGridOrigin } from './backing_range.js?v=9';
 import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
   constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST } from './constants.js';
@@ -328,7 +328,7 @@ export class BackingAudio {
     if (this.active && this.track && this.selection && this.enabled) {
       const active=this.active, beats=this.selection.end-this.selection.start;
       const phase=mod(active.beat+Math.max(0,this.ctx.currentTime-active.when)*active.bpm/60,beats);
-      this.resumePhase=previousBarPhase(this.selection,phase);
+      this.resumePhase=previousEvenBarPhase(this.selection,phase);
     }
     this.lastClock=null; this.silence();
   }

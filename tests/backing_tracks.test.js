@@ -1,7 +1,7 @@
 import { initialExpandedSection, trackPickerLabel } from '../js/backing_track_picker.js';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, remapTempoRange, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, remapTempoRange, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousEvenBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -69,7 +69,7 @@ describe('backing track beat clock',()=>{
     expect(Math.abs(crossings-220)<4).toBe(true);
     expect(slower.every(Number.isFinite)).toBe(true);
   });
-  it('schedules a source on shared clock, rewinds one actual measure on pause and preserves resume through count-in',()=>{
+  it('schedules a source on shared clock, rewinds to the preceding even source measure on pause and preserves resume through count-in',()=>{
     const mockParam=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},cancelScheduledValues(){},setTargetAtTime(){}});
     const started=[],stopped=[];
     const ctx={currentTime:0,destination:{},createGain:()=>({gain:mockParam(),connect(){},disconnect(){}}),
@@ -78,17 +78,17 @@ describe('backing track beat clock',()=>{
     audio.enabled=true;audio.track={name:'Fixture',bpm:145,bars:125,beats:500};audio.selection={start:0,end:500};audio.buffer={duration:loopLength(125,145)};
     audio.sync(ctx,.05,0,145);expect(started).toEqual([[.05,0]]);
     ctx.currentTime=.05+4*60/145;audio.sync(ctx,ctx.currentTime,4,145);expect(started.length).toBe(1);
-    // Pause on bar 120, beat 3. Resume from bar 119, beat 1.
+    // Pause on bar 120, beat 3. Resume from completed bar 118, beat 1.
     ctx.currentTime=.05+478*60/145;audio.pause();
-    expect(audio.resumePhase).toBe(472);expect(stopped.length).toBe(1);
-    audio.waitForCountIn();expect(audio.resumePhase).toBe(472);
+    expect(audio.resumePhase).toBe(468);expect(stopped.length).toBe(1);
+    audio.waitForCountIn();expect(audio.resumePhase).toBe(468);
     audio.sync(ctx,ctx.currentTime+.05,0,145);
-    expect(started[1][1]).toBeCloseTo(472*60/145);
+    expect(started[1][1]).toBeCloseTo(468*60/145);
     ctx.currentTime+=.05+4*60/145;audio.sync(ctx,ctx.currentTime,4,145);expect(started.length).toBe(2);
     audio.stop();expect(audio.resumePhase).toBe(null);expect(audio.phaseOffset).toBe(0);
     audio.clearTrack();expect(audio.track).toBe(null);expect(audio.buffer).toBe(null);
-    expect(previousBarPhase({start:29,end:50},2)).toBe(0);
-    expect(previousBarPhase({start:29,end:50},12)).toBe(7);
+    expect(previousEvenBarPhase({start:29,end:50},2)).toBe(0);
+    expect(previousEvenBarPhase({start:29,end:50},12)).toBe(7);
   });
 });
 describe('quarter-note loop selection and local editing',()=>{
@@ -594,5 +594,26 @@ describe('collapsible backing track picker',()=>{
   it('preserves the current label including fractional BPM and optional genre',()=>{
     expect(trackPickerLabel({name:'Track A',bpm:72.5})).toBe('Track A · 72.5 BPM');
     expect(trackPickerLabel({name:'Track B',bpm:145,genre:'Rock'})).toBe('Track B — Rock · 145 BPM');
+  });
+});
+
+describe('resume at previous even-numbered source bar',()=>{
+  it('rewinds one or two measures based on the printed one-based bar number',()=>{
+    const track={start:0,end:500};
+    expect(previousEvenBarPhase(track,478)).toBe(468); // 120.3 -> 118.1
+    expect(previousEvenBarPhase(track,482)).toBe(476); // 121.3 -> 120.1
+    expect(previousEvenBarPhase(track,484)).toBe(476); // 122.1 -> 120.1
+    expect(previousEvenBarPhase(track,0)).toBe(0);
+    expect(previousEvenBarPhase(track,5)).toBe(0); // no preceding even bar
+    expect(previousEvenBarPhase(track,8)).toBe(4); // 3.1 -> 2.1
+  });
+  it('uses the track grid rather than loop-relative bar numbers and never leaves the loop',()=>{
+    const range={start:32,end:56}; // begins on 9.1
+    expect(previousEvenBarPhase(range,2)).toBe(0); // no earlier even inside range
+    expect(previousEvenBarPhase(range,7)).toBe(0); // 10.4 -> fallback loop start
+    expect(previousEvenBarPhase(range,8)).toBe(4); // 11.1 -> 10.1
+    expect(previousEvenBarPhase(range,17)).toBe(12); // 13.2 -> 12.1
+    expect(previousEvenBarPhase({start:29.5,end:50},12)).toBe(6.5); // 11.2+ -> 10.1
+    expect(previousEvenBarPhase({start:33,end:34},.5)).toBe(0);
   });
 });
