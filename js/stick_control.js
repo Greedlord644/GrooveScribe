@@ -1,4 +1,4 @@
-import { installBackup } from './backup_ui.js?v=2';
+import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
 import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=21';

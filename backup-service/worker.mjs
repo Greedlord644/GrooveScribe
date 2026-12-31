@@ -1,6 +1,7 @@
 // Private R2 API for GrooveScribe. No public object URLs and no delete endpoint.
-// Cloudflare Access JWT verification is mandatory on every data request.
+// Each request requires a short-lived owner JWT or an authorized browser signature.
 import { assertManifest, counts, CHUNK_SIZE, MAX_BACKUP } from './backup_data.js';
+import { hasTrustedBrowser, registerBrowser, verifyBrowser, revokeBrowser } from './device_auth.js';
 const ORIGIN='https://greedlord644.github.io';
 const JSON_LIMIT=12*1024*1024;
 const hashPattern=/^[a-f0-9]{64}$/;
@@ -158,8 +159,22 @@ export default {async fetch(request,env){
   try{
     if(origin!==ORIGIN)throw ERR('Use the GrooveScribe backup page.',403);
     if(!env.BACKUPS)throw ERR('Backup storage is not configured.',503);
-    const token=request.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1];
-    await verifyAccess(token,env);
+    const authorization=request.headers.get('Authorization')||'',path=new URL(request.url).pathname;
+    const token=authorization.match(/^Bearer (.+)$/)?.[1];
+    if(path==='/device/enroll'&&request.method==='POST'){
+      const owner=await verifyAccess(token,env);
+      return cors(json(await registerBrowser(env.BACKUPS,await bodyJSON(request),owner.email)));
+    }
+    if(authorization.startsWith('Device ')){
+      const device=await verifyBrowser(request,env.BACKUPS);
+      if(path==='/device/revoke'&&request.method==='POST')return cors(json(await revokeBrowser(env.BACKUPS,device.id)));
+      if(path.startsWith('/device/'))throw ERR('Not found.',404);
+    }else{
+      // Compatibility for already-running old tabs only before a browser is enrolled.
+      await verifyAccess(token,env);
+      if(await hasTrustedBrowser(env.BACKUPS))throw ERR('Use the authorized browser. Sign in to replace it.',401);
+      if(path.startsWith('/device/'))throw ERR('Not found.',404);
+    }
     return cors(await handleData(request,env.BACKUPS));
   }catch(e){return cors(json({error:e.status?e.message:'Cloud backup request failed. Existing data was not replaced.'},e.status||500));}
 }};

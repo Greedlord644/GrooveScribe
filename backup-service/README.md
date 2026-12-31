@@ -16,11 +16,12 @@ ZIP files are not encrypted: keep them somewhere private.
    the Access team issuer in the API configuration below. The login Worker only
    sends an Access token to the exact GrooveScribe origin, with a matching
    sign-in nonce. The API independently verifies signature and identity.
-3. Deploy `worker.mjs` with `backup_data.js` as a separate Worker or Pages
+3. Deploy `worker.mjs` with `backup_data.js` and `device_auth.js` as a separate Worker or Pages
    advanced-mode worker. Bind the private Standard R2 bucket as `BACKUPS`.
    Set `ACCESS_ISSUER`, `ACCESS_AUD`, and `OWNER_EMAIL` in the deployment's
    environment, not the public source repository. Disable public R2 URLs.
-   API requests require the exact site origin and the signed owner token.
+   API requests require the exact site origin and a registered browser signature.
+   The signed owner token is used to enroll or replace the trusted browser.
 4. Check that unauthenticated requests are denied, and perform an authenticated
    test using synthetic data before connecting the real browser library. Only
    then set the two public service URLs in `js/backup_config.js`, increment its
@@ -38,8 +39,15 @@ objects. Never purge snapshots or audio blindly.
 The browser checks for changes locally, without network operations.
 Changed data is sent automatically at most every 15 minutes while GrooveScribe
 is visible and not playing;
-no background backup runs when the site is closed. Sign-in must be renewed when
-the Access session expires. First choose Back Up Now on the browser containing
+no background backup runs when the site is closed. The owner signs in once to authorize a single Chrome profile. A non-exportable
+P-256 private key is stored in IndexedDB and never included in backups. The
+public key is registered in the private R2 bucket with no expiry. Future requests
+use time-bounded signatures; the Access session may expire without affecting
+this authorization. Replacing or revoking the browser immediately invalidates
+its key without deleting stored backups. The browser requests persistent local
+storage where supported. Clearing browser data or switching profiles requires
+a new sign-in. Registration adds one small R2 read per authenticated API request;
+unchanged data still causes no automatic cloud requests. First choose Back Up Now on the browser containing
 your data, or choose Restore Selected on a new browser. An empty or divergent
 browser cannot silently replace the existing cloud version. ZIP import always
 verifies metadata and audio before replacing browser data, and offers a recovery

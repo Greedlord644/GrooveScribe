@@ -1,4 +1,4 @@
-import { installBackup } from './backup_ui.js?v=2';
+import { installBackup } from './backup_ui.js?v=3';
 // Modified 2026-12-29: initialize the personal groove library and practice navigation.
 // ES-module entry point for the Groove Scribe authoring app (index.html).
 //

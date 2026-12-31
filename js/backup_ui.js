@@ -1,11 +1,15 @@
 import {localValues,readTracks,makeSnapshot,materialize,applySnapshot,counts,assertManifest,sha256} from './backup_data.js?v=1';
 import {snapshotZip,readSnapshotZip} from './backup_zip.js?v=1';
 import {BACKUP_API,BACKUP_LOGIN} from './backup_config.js?v=2';
-const STATE='gsbackup.state.v1', TOKEN='gsbackup.session.v1';
+import {createDevice,readDevice,saveDevice,removeDevice,deviceAuthorization} from './backup_device.js?v=1';
+const STATE='gsbackup.state.v1', TOKEN='gsbackup.session.v1', DEVICE_SIGNAL='gsbackup.device.signal.v1';
+let trustedDevice=null,authReady=false;
 const saved=()=>{try{return JSON.parse(localStorage.getItem(STATE)||'{}')||{};}catch{return {};}};
 const save=patch=>localStorage.setItem(STATE,JSON.stringify({...saved(),...patch}));
 const session=()=>{try{return JSON.parse(localStorage.getItem(TOKEN)||'null');}catch{return null;}};
-const getToken=()=>{const s=session();return s?.expires>Date.now()+30000?s.token:null;};
+const legacyToken=()=>{const s=session();return s?.expires>Date.now()+30000?s.token:null;};
+const isAuthorized=()=>authReady&&!!trustedDevice;
+const signalDevice=()=>localStorage.setItem(DEVICE_SIGNAL,crypto.randomUUID());
 const sizeLabel=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.round(n/1000)+' KB';
 const dateLabel=s=>s?new Date(s).toLocaleString():'—';
 const pct=(n,total)=>total?Math.round(n*100/total):100;
@@ -16,19 +20,23 @@ function loadSession(token){
   if(!Number.isFinite(payload.exp)||payload.exp*1000<=Date.now()||typeof payload.email!=='string')throw Error('Sign-in expired. Try again.');
   return {token,expires:payload.exp*1000,email:payload.email};
 }
-async function api(path,method='GET',body){
-  const token=getToken();
-  if(!token)throw Error('Sign in to enable cloud backup.');
-  const headers={Authorization:'Bearer '+token};
+async function api(path,method='GET',body,{token=null,device=trustedDevice}={}){
+  const headers={};
   if(body!==undefined&&!(body instanceof Blob)){headers['Content-Type']='application/json';body=JSON.stringify(body);}
+  if(token)headers.Authorization='Bearer '+token;
+  else{
+    if(!device)throw Error('Authorize this browser to access cloud backups.');
+    headers.Authorization=await deviceAuthorization(device,method,path,body);
+  }
   const r=await fetch(BACKUP_API+path,{method,headers,body,credentials:'omit',cache:'no-store',redirect:'error'});
   if(!r.ok){
-    if(r.status===401)localStorage.removeItem(TOKEN);
+    if(r.status===401&&!token&&trustedDevice?.id===device?.id)trustedDevice=null;
     let error;try{error=(await r.json()).error;}catch{}
     throw Object.assign(Error(error||('Cloud backup request failed ('+r.status+').')), {status:r.status});
   }
   return r.headers.get('Content-Type')?.includes('application/json')?r.json():r.blob();
 }
+
 function download(blob,name){
   const url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
@@ -45,7 +53,7 @@ export function installBackup({isPlaying=()=>false}={}){
     <section class="gsb-section" id="gsb-cloud">
       <div class="gsb-title"><h3>Cloud Backup</h3><span id="gsb-badge">Not connected</span></div>
       <p id="gsb-account">Sign in to keep an independent backup of your practice library.</p>
-      <div class="gsb-actions"><button type="button" id="gsb-signin">Sign in</button><button type="button" id="gsb-signout" hidden>Sign out</button><button type="button" id="gsb-now">Back Up Now</button></div>
+      <div class="gsb-actions"><button type="button" id="gsb-signin">Sign in</button><button type="button" id="gsb-signout" hidden>Revoke browser access</button><button type="button" id="gsb-now">Back Up Now</button></div>
       <label class="gsb-toggle"><input type="checkbox" id="gsb-auto"> Automatic backup</label>
       <div class="gsb-usage"><div><strong id="gsb-space">—</strong><span> / 10 GB free tier</span></div><div class="gsb-meter"><i id="gsb-bar"></i></div><small id="gsb-cap">New uploads stop at 9.5 GB.</small></div>
       <dl class="gsb-stats"><dt>Last successful backup</dt><dd id="gsb-last">—</dd><dt>Saved versions</dt><dd id="gsb-count">—</dd></dl>
@@ -68,11 +76,11 @@ export function installBackup({isPlaying=()=>false}={}){
     if(launcher)launcher.dataset.backupError=String(error);
   }
   function render(){
-    const token=getToken(),config=saved(),connected=available&&!!token;
+    const config=saved(),connected=available&&isAuthorized();
     el('signin').hidden=connected;el('signout').hidden=!connected;
-    el('badge').textContent=!available?'Not set up':connectionError?'Attention needed':connected?(busy?'Working…':'Connected'):'Not connected';
+    el('badge').textContent=!available?'Not set up':connectionError?'Attention needed':!authReady?'Checking…':connected?(busy?'Working…':'Authorized'):'Not connected';
     el('badge').classList.toggle('gsb-good',connected&&!connectionError);
-    el('account').textContent=available?(connected?'Signed in as '+session().email:'Sign in to enable private cloud backups.'):'Cloud connection is not configured yet. Local ZIP backup is available.';
+    el('account').textContent=available?(connected?'Trusted browser · '+trustedDevice.email+' (no expiry)':'Sign in once to authorize this browser for private backups.'):'Cloud connection is not configured yet. Local ZIP backup is available.';
     el('last').textContent=dateLabel(config.last?.createdAt);
     const used=remote?.used;el('space').textContent=Number.isFinite(used)?sizeLabel(used):'—';
     el('bar').style.width=Number.isFinite(used)?Math.min(100,used/1e10*100)+'%':'0%';
@@ -87,7 +95,7 @@ export function installBackup({isPlaying=()=>false}={}){
     if(remote){const options=remote.versions.map(v=>{const option=document.createElement('option');option.value=v.id;option.textContent=dateLabel(v.createdAt)+' · '+v.grooves+' grooves · '+v.tracks+' tracks · '+sizeLabel(v.bytes);return option;});el('history').replaceChildren(...(options.length?options:[new Option('No cloud backups yet','')]));if(options.some(o=>o.value===selected))el('history').value=selected;}
     else el('history').replaceChildren(new Option('No cloud backup loaded',''));
     for(const c of controls)c.disabled=busy;
-    el('signin').disabled=busy||!available;el('now').disabled=busy||!connected;el('auto').disabled=busy||!connected;
+    el('signin').disabled=busy||!available||!authReady;el('now').disabled=busy||!connected;el('auto').disabled=busy||!connected;
     el('refresh').disabled=busy||!connected;el('restore').disabled=busy||!connected||!el('history').value;el('cloud-download').disabled=el('restore').disabled;
     if(launcher){
       const warning=!!connectionError||(config.auto&&!connected);
@@ -102,7 +110,7 @@ export function installBackup({isPlaying=()=>false}={}){
     return makeSnapshot(settings,tracks,{cache:cacheHashes?cache:new Map(),progress:automatic?()=>{}:progress('Reading data…'),shouldContinue:automatic?shouldContinue:()=>!isPlaying()});
   }
   async function refresh(){
-    if(!getToken()||!available){remote=null;render();return;}
+    if(!isAuthorized()||!available){remote=null;render();return;}
     remote=await api('/status');connectionError='';render();return remote;
   }
   function guardIdle(){if(isPlaying())throw Error('Pause practice before using backup or restore.');}
@@ -124,7 +132,7 @@ export function installBackup({isPlaying=()=>false}={}){
   }
   async function backUp(manual){
     if(!manual&&(!shouldContinue()||document.querySelector('dialog[open]:not(#gs-backup)')))return;
-    if(!getToken()||!available)return;
+    if(!isAuthorized()||!available)return;
     await task(()=>lockTask(async()=>{
       const config=saved();
       // A local fingerprint check costs no Worker calls or R2 operations.
@@ -143,7 +151,7 @@ export function installBackup({isPlaying=()=>false}={}){
         return;
       }
       if(latest?.fingerprint===snap.manifest.fingerprint){
-        save({base:latest.id,last:latest});connectionError='';status('Backup is up to date.');return;
+        save({base:latest.id,last:latest,auto:manual?true:config.auto});connectionError='';status('Backup is up to date.');return;
       }
       if(latest&&!hasPersonal(snap.manifest)&&(latest.grooves+latest.groups+latest.tracks+latest.loops)>0){
         if(!manual){connectionError='Empty browser detected. Existing cloud backup has been preserved.';return;}
@@ -181,16 +189,41 @@ export function installBackup({isPlaying=()=>false}={}){
     if(!loginWindow){status('Allow the sign-in popup and try again.',true);return;}
     status('Complete sign-in in the new window.');
   }
+  async function finishEnrollment(token,{migration=false}={}){
+    const identity=loadSession(token);
+    // Persist the non-exportable key before registration so an interrupted
+    // response can be recovered without creating another key or losing data.
+    let candidate=await readDevice('pending');
+    if(!candidate)candidate=await createDevice();
+    candidate={...candidate,email:identity.email};
+    await saveDevice(candidate,'pending');
+    let registered;
+    const body={id:candidate.id,publicKey:candidate.publicKey,replace:false};
+    try{registered=await api('/device/enroll','POST',body,{token});}
+    catch(e){
+      if(e.status!==409||!e.message.startsWith('Another browser'))throw e;
+      if(migration)throw Error('A different browser is trusted. Sign in to choose whether to replace it.');
+      if(!confirm('Another browser is already authorized. Authorize this browser instead? The previous browser will lose cloud access. All existing backups will be kept.')){
+        status('Authorization cancelled. Existing backups and authorization are unchanged.');return false;
+      }
+      registered=await api('/device/enroll','POST',{...body,replace:true},{token});
+    }
+    const record={...candidate,email:registered.email,createdAt:registered.createdAt};
+    await saveDevice(record);trustedDevice=record;authReady=true;
+    await removeDevice('pending');localStorage.removeItem(TOKEN);signalDevice();
+    // Best-effort protection against browser storage eviction. User-cleared
+    // site data still removes the key, in which case e-mail sign-in recovers access.
+    try{await navigator.storage?.persist?.();}catch{}
+    await refresh();status('Browser authorized without an expiry date. '+(remote.latest?'Choose Restore Selected or Back Up Now.':'Choose Back Up Now to create your first backup.'));
+    return true;
+  }
   window.addEventListener('message',async event=>{
     if(!available||event.origin!==new URL(BACKUP_LOGIN).origin||event.source!==loginWindow||
       event.data?.type!=='gs-backup-login'||event.data.state!==loginState||typeof event.data.token!=='string')return;
     loginState='';loginWindow=null;
-    try{
-      localStorage.setItem(TOKEN,JSON.stringify(loadSession(event.data.token)));
-      await refresh();status('Signed in. '+(remote.latest?'Choose Restore Selected or Back Up Now.':'Choose Back Up Now to create your first backup.'));
-      if(remote.latest&&saved().base===remote.latest.id&&saved().auto)void backUp(false);
-      else if(!remote.latest&&saved().auto)void backUp(false);
-    }catch(e){localStorage.removeItem(TOKEN);status(e.message,true);render();}
+    if(busy){status('Finish the current operation, then sign in again.',true);return;}
+    await task(()=>lockTask(()=>finishEnrollment(event.data.token)));
+    if(isAuthorized()&&saved().auto)void backUp(false);
   });
   async function gatherCloud(id){
     const manifest=await api('/snapshots/'+id);
@@ -223,7 +256,14 @@ export function installBackup({isPlaying=()=>false}={}){
     location.reload();
   }
   el('signin').onclick=signIn;
-  el('signout').onclick=()=>{localStorage.removeItem(TOKEN);save({auto:false});remote=null;connectionError='';status('Signed out. Cloud backups are retained.');render();};
+  el('signout').onclick=()=>{
+    if(!confirm('Revoke the permanent authorization of this browser? Email sign-in will be required again. Cloud backups will not be deleted.'))return;
+    void task(()=>lockTask(async()=>{
+      try{await api('/device/revoke','POST');}catch(e){if(e.status!==401)throw e;}
+      await removeDevice();await removeDevice('pending');trustedDevice=null;localStorage.removeItem(TOKEN);signalDevice();
+      save({auto:false});remote=null;connectionError='';status('Browser access revoked. Cloud backups are retained.');
+    }));
+  };
   el('auto').onchange=()=>{
     if(el('auto').checked&&(!remote||remote.latest&&saved().base!==remote.latest.id)){
       el('auto').checked=false;status('Back up or restore this browser before enabling automatic backups.',true);return;
@@ -246,11 +286,12 @@ export function installBackup({isPlaying=()=>false}={}){
   dialog.querySelector('.gsb-close').onclick=()=>{if(!busy)dialog.close();};
   dialog.addEventListener('keydown',e=>e.stopPropagation());
   dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-  launcher?.addEventListener('click',()=>{if(!dialog.open){dialog.showModal();render();if(getToken()&&available)void task(async()=>{await refresh();},{quiet:true});}});
+  launcher?.addEventListener('click',()=>{if(!dialog.open){dialog.showModal();render();if(isAuthorized()&&available)void task(async()=>{await refresh();},{quiet:true});}});
   launcher?.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&launcher.tagName!=='BUTTON'){e.preventDefault();e.stopPropagation();launcher.click();}});
   function autoCheck(){
     if(!available||!saved().auto||busy||isPlaying()||document.visibilityState==='hidden')return;
-    if(!getToken()){connectionError='Automatic backup needs sign-in.';render();return;}
+    if(!authReady)return;
+    if(!isAuthorized()){connectionError='Automatic backup needs browser authorization.';render();return;}
     // Do not repeatedly upload an unchanged snapshot. This timer also covers
     // IndexedDB track/loop changes in the current tab.
     if(Date.now()-lastProbe<60000)return;lastProbe=Date.now();
@@ -260,6 +301,27 @@ export function installBackup({isPlaying=()=>false}={}){
   setInterval(autoCheck,60000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')autoCheck();});
   window.addEventListener('online',autoCheck);
-  window.addEventListener('storage',e=>{if(e.key===STATE||e.key===TOKEN)render();});
-  render();setTimeout(autoCheck,3000);
+  window.addEventListener('storage',async e=>{
+    if(e.key===DEVICE_SIGNAL){try{trustedDevice=await readDevice();connectionError='';remote=null;}catch(err){connectionError=err.message;}render();}
+    else if(e.key===STATE||e.key===TOKEN)render();
+  });
+  async function initializeAuthorization(){
+    if(!available){authReady=true;render();return;}
+    try{
+      trustedDevice=await readDevice();
+      if(!trustedDevice){
+        const pending=await readDevice('pending');
+        if(pending){
+          try{await api('/status','GET',undefined,{device:pending});await saveDevice(pending);trustedDevice=pending;await removeDevice('pending');signalDevice();}
+          catch(e){if(e.status!==401)throw e;}
+        }
+      }
+      authReady=true;
+      if(!trustedDevice&&legacyToken())await task(()=>lockTask(()=>finishEnrollment(legacyToken(),{migration:true})));
+      if(trustedDevice&&dialog.open)await task(()=>refresh());
+      if(trustedDevice||!legacyToken())localStorage.removeItem(TOKEN);
+    }catch(e){connectionError=e.message;status(e.message,true);}
+    finally{authReady=true;render();setTimeout(autoCheck,3000);}
+  }
+  render();void initializeAuthorization();
 }
