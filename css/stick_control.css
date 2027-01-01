@@ -193,3 +193,8 @@ body[data-practice="akcenty"] #sc-right { display: none; }
 .sc-achievement-toast[hidden] { display:none; }
 .sc-achievement-icon { font-size:25px; }
 .sc-achievement-toast strong { font-size:16px; }
+
+/* Completed for the chosen backing track, not a global BPM record. */
+.sc-exercise-card.sc-exercise-cleared { background:#e6f4e8; border-color:#bfd9c4; }
+.sc-exercise-card.sc-exercise-cleared:hover { background:#dbefdf; }
+.sc-exercise-card.sc-exercise-cleared.active { background:#e1f1e4; border-color:var(--blue); }

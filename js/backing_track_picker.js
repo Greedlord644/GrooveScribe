@@ -1,38 +1,101 @@
-// The picker is presentation-only: opening a group never selects audio.
-// Native buttons and disclosure elements support keyboard and touch operation.
+import { isSongCleared } from './song_achievements.js?v=4';
+
+// The picker is presentation-only: opening a group or changing a song filter
+// must never select, start, stop, or alter the tempo of any audio.
+function progressLabel(achievement) {
+  return achievement?.completedCount > 0 && achievement.total > 0
+    ? ' (' + achievement.completedCount + '/' + achievement.total + ')' : '';
+}
+function trackDetail(track, achievement) {
+  return (track.genre ? ' — ' + track.genre : '') + ' · ' + track.bpm + ' BPM' + (achievement?.perfect ? ' - perfect time' : '');
+}
 export function trackPickerLabel(track, achievement) {
-  return track.name + (track.genre ? ' — ' + track.genre : '') + ' · ' + track.bpm + ' BPM' + (achievement?.perfect ? ' - perfect time' : '');
+  return track.name + progressLabel(achievement) + trackDetail(track, achievement);
+}
+function setTrackLabel(element, track, achievement) {
+  const progress = progressLabel(achievement);
+  if (!progress) {
+    element.textContent = trackPickerLabel(track, achievement);
+    return;
+  }
+  const count = document.createElement('span');
+  count.className = 'backing-picker-progress';
+  count.textContent = progress;
+  element.replaceChildren(document.createTextNode(track.name), count, document.createTextNode(trackDetail(track, achievement)));
 }
 export function initialExpandedSection(sections,id) {
   if(sections.length===1)return 0;
   return sections.findIndex(([,members])=>members.some(t=>t.id===id));
 }
-export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievement=()=>null}) {
-  let sections=[],selected='',emptyLabel='Loading tracks…';
-  let disabled=true;
+export function normalizeSongFilters(filters) {
+  return {hideCompleted: filters?.hideCompleted === true, hidePerfect: filters?.hidePerfect === true};
+}
+export function trackMatchesSongFilters(achievement, filters) {
+  return !(filters?.hideCompleted && isSongCleared(achievement)) &&
+    !(filters?.hidePerfect && achievement?.perfect === true);
+}
+export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievement=()=>null,songFilters=null,onFiltersChanged=()=>{}}) {
+  let sections=[],groups=[],selected='',emptyLabel='Loading tracks…';
+  let disabled=true,emptyMessage=null;
+  const hasFilters=songFilters!==null;
+  let filters=normalizeSongFilters(songFilters);
   const close=(focus=false)=>{
     panel.hidden=true;trigger.setAttribute('aria-expanded','false');
     if(focus&&!trigger.disabled)trigger.focus();
   };
-  function updateSelection(id) {
+  function updateSelection(id,revealFirst=false) {
     selected=id;
     const track=sections.flatMap(([,members])=>members).find(t=>t.id===id);
     const achievement=track&&getAchievement(track.id);
-    label.textContent=track?trackPickerLabel(track,achievement):emptyLabel;
-    trigger.classList.toggle('backing-picker-cleared',!!achievement);
-    const tracks=new Map(sections.flatMap(([,members])=>members).map(t=>[t.id,t]));
-    for(const choice of panel.querySelectorAll('[data-track-id]')){
-      const item=tracks.get(choice.dataset.trackId),record=getAchievement(choice.dataset.trackId);
-      if(item)choice.textContent=trackPickerLabel(item,record);
-      choice.classList.toggle('backing-picker-cleared',!!record);
-      if(choice.dataset.trackId===selected)choice.setAttribute('aria-current','true');
-      else choice.removeAttribute('aria-current');
+    if(track)setTrackLabel(label,track,achievement);
+    else label.textContent=emptyLabel;
+    trigger.classList.toggle('backing-picker-cleared',isSongCleared(achievement));
+
+    const previouslyOpen=groups.some(({group})=>group.open&&!group.hidden);
+    let visibleCount=0;
+    for(const {group,count,items} of groups){
+      let visible=0;
+      for(const {track:item,choice} of items){
+        const record=getAchievement(item.id);
+        setTrackLabel(choice,item,record);
+        choice.classList.toggle('backing-picker-cleared',isSongCleared(record));
+        choice.hidden=hasFilters&&!trackMatchesSongFilters(record,filters);
+        if(!choice.hidden)visible++;
+        if(item.id===selected)choice.setAttribute('aria-current','true');
+        else choice.removeAttribute('aria-current');
+      }
+      group.hidden=visible===0;
+      count.textContent=String(visible);
+      visibleCount+=visible;
     }
+    if(hasFilters&&(revealFirst||previouslyOpen)&&!groups.some(({group})=>group.open&&!group.hidden)){
+      const first=groups.find(({group})=>!group.hidden);
+      if(first)first.group.open=true;
+    }
+    if(emptyMessage)emptyMessage.hidden=visibleCount>0||sections.length===0;
   }
   function render(next,id,placeholder) {
     sections=next.filter(([,members])=>members.length);
     emptyLabel=placeholder;
+    groups=[];
     panel.replaceChildren();
+    emptyMessage=null;
+    if(hasFilters){
+      const controls=document.createElement('div');controls.className='backing-picker-filters';
+      controls.setAttribute('role','group');controls.setAttribute('aria-label','Song filters');
+      for(const [key,text] of [['hideCompleted','Hide completed songs'],['hidePerfect','Hide songs with perfect time']]){
+        const row=document.createElement('label');
+        const input=document.createElement('input');input.type='checkbox';input.checked=filters[key];
+        input.dataset.songFilter=key;
+        input.addEventListener('change',()=>{
+          filters={...filters,[key]:input.checked};
+          onFiltersChanged({...filters});
+          updateSelection(selected,true);
+        });
+        row.append(input,document.createTextNode(text));controls.append(row);
+      }
+      panel.append(controls);
+    }
     // Keep the familiar single-group view expanded. With several groups,
     // start with the first group containing the current track expanded.
     const expanded=initialExpandedSection(sections,id);
@@ -43,20 +106,26 @@ export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievem
       const count=document.createElement('span');count.className='backing-picker-count';count.textContent=String(members.length);
       heading.append(groupName,count);group.append(heading);
       const list=document.createElement('div');list.className='backing-picker-options';
+      const items=[];
       for(const track of members){
         const choice=document.createElement('button');choice.type='button';choice.className='backing-picker-option';
-        choice.dataset.trackId=track.id;choice.textContent=trackPickerLabel(track);
+        choice.dataset.trackId=track.id;
         choice.addEventListener('click',()=>{
-          if(disabled)return;
+          if(disabled||choice.hidden)return;
           close(true);
           // Reselecting a track can enable music without changing tempo.
           onSelect(track.id);
         });
-        list.append(choice);
+        list.append(choice);items.push({track,choice});
       }
-      group.append(list);panel.append(group);
+      group.append(list);panel.append(group);groups.push({group,count,items});
     });
-    updateSelection(id);
+    if(hasFilters){
+      emptyMessage=document.createElement('div');emptyMessage.className='backing-picker-empty';emptyMessage.setAttribute('role','status');
+      emptyMessage.textContent='No songs match these filters.';emptyMessage.hidden=true;
+      panel.append(emptyMessage);
+    }
+    updateSelection(id,hasFilters&&(filters.hideCompleted||filters.hidePerfect));
   }
   trigger.addEventListener('click',()=>{
     if(disabled)return;

@@ -6,6 +6,19 @@ export const isSongCleared = record => record?.cleared === true || hasTime(recor
 const completedExercises = record => Array.isArray(record?.completed)
   ? [...new Set(record.completed.filter(i => Number.isInteger(i) && i >= 0))] : [];
 
+// Old clears (including the seeded record) imply completion of every exercise.
+export function completedExerciseIndices(record, exerciseCount) {
+  return isSongCleared(record)
+    ? Array.from({length: exerciseCount}, (_, index) => index)
+    : completedExercises(record).filter(index => index < exerciseCount);
+}
+export function songAchievementProgress(record, exerciseCount) {
+  const count = completedExerciseIndices(record, exerciseCount).length;
+  if (!count) return null;
+  const cleared = isSongCleared(record);
+  return {completedCount: count, total: exerciseCount, cleared, perfect: cleared && record.perfect === true};
+}
+
 export function readAchievements(storage, scope) {
   try {
     const data = JSON.parse(storage.getItem(achievementKey(scope)) || '{}');

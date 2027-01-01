@@ -1,4 +1,4 @@
-import { createTrackPicker } from './backing_track_picker.js?v=2';
+import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=3';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=14';
@@ -122,7 +122,7 @@ function mixerRow(channel, label, max = 100) {
     <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
   </div>`;
 }
-export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {} }) {
+export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {}, onTrackSelected = () => {} }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key, scope);
   const isAkcenty = scope === 'akcenty';
@@ -194,7 +194,15 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   document.body.append(dialog, volumeDialog);
   const $ = id => dialog.querySelector('#' + id);
   const status = $('backing-status'), enabled = $('backing-enable');
-  const picker = createTrackPicker({root:$('backing-picker'),trigger:$('backing-track'),panel:$('backing-track-options'),label:$('backing-track-value'),onSelect:chooseTrack,getAchievement:getTrackAchievement});
+  const filterKey = 'groovescribe.songFilters.v1.' + scope;
+  let songFilters = null;
+  if (scope === 'stick' || scope === 'akcenty') {
+    try { songFilters = normalizeSongFilters(JSON.parse(localStorage.getItem(filterKey) || '{}')); }
+    catch { songFilters = normalizeSongFilters(null); }
+  }
+  const picker = createTrackPicker({root:$('backing-picker'),trigger:$('backing-track'),panel:$('backing-track-options'),label:$('backing-track-value'),
+    onSelect:chooseTrack,getAchievement:getTrackAchievement,songFilters,
+    onFiltersChanged: filters => { try { localStorage.setItem(filterKey,JSON.stringify(filters)); } catch { } } });
   const controller = new BackingAudio({
     context: () => globalThis.MIDI?.Player?.ctx,
     status: (text, error = false) => { status.textContent = text; status.dataset.error = String(error); },
@@ -320,8 +328,9 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     globalThis.MIDI.WebAudio.practiceDestinationForNote = (note, ctx) => controller.destinationFor(note, ctx);
   }
   function saveSettings() { try { localStorage.setItem(key, JSON.stringify(settings)); } catch { } }
-  let musicIdentity = null;
+  let musicIdentity = null, selectedIdentity = null;
   function buttonState() {
+    if (settings.track !== selectedIdentity) { selectedIdentity = settings.track; onTrackSelected(selectedIdentity); }
     const nextIdentity = settings.enabled ? settings.track : null;
     if (nextIdentity !== musicIdentity) { musicIdentity = nextIdentity; onMusicChanged(nextIdentity); }
     button.textContent = settings.enabled ? 'Music · ON' : 'Music';

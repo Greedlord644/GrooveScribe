@@ -1,9 +1,9 @@
 import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
-import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, isSongCleared, saveExerciseCompletion, SongExerciseTracker, SongRoundTracker } from './song_achievements.js?v=3';
+import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, completedExerciseIndices, songAchievementProgress, saveExerciseCompletion, SongExerciseTracker, SongRoundTracker } from './song_achievements.js?v=4';
 import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=25';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=26';
 import { ExerciseRecords } from './stick_control_records.js?v=4';
 import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
@@ -55,6 +55,19 @@ let frameId = null;
 let tempo = 80;
 const wakeLock = createPracticeWakeLock();
 const achievements = readAchievements(localStorage, scope);
+let selectedSongId = '';
+function renderExerciseProgress() {
+  const done = new Set(completedExerciseIndices(achievements[selectedSongId], exerciseCount));
+  cards.forEach((card, index) => {
+    const complete = done.has(index);
+    card.classList.toggle('sc-exercise-cleared', complete);
+    card.setAttribute('aria-label', card.dataset.baseLabel + (complete ? ', completed for selected song' : ''));
+  });
+}
+function refreshSongProgress() {
+  renderExerciseProgress();
+  backing.refreshAchievements();
+}
 const toast = document.createElement('div');
 toast.className = 'sc-achievement-toast';
 toast.setAttribute('role', 'status');
@@ -88,7 +101,7 @@ const songRound = new SongRoundTracker({
     const message = saveAchievement(achievements, round);
     if (!message) return;
     write(achievementKey(scope), JSON.stringify(achievements));
-    backing.refreshAchievements();
+    refreshSongProgress();
     notifyAchievement(message, round.perfect);
   }
 });
@@ -98,25 +111,24 @@ const songExercise = new SongExerciseTracker({
     const message = saveExerciseCompletion(achievements, exercise, exerciseCount);
     if (!message) return;
     write(achievementKey(scope), JSON.stringify(achievements));
-    if (message === 'Song cleared!') {
-      backing.refreshAchievements();
-      notifyAchievement(message, false);
-    }
+    refreshSongProgress();
+    if (message === 'Song cleared!') notifyAchievement(message, false);
   }
 });
 const volumeButton = createVolumeButton('sc-volume');
 document.querySelector('.sc-tempo').before(volumeButton);
 const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, setPracticeTempo: bpm => updateTempo(bpm), scope,
   pausePractice: () => { if (running || starting) pause(); },
-  getTrackAchievement: id => isSongCleared(achievements[id]) ? achievements[id] : null,
-  onTracksRecovered: tracks => seedOwnerAchievement(localStorage, scope, tracks, achievements),
+  getTrackAchievement: id => songAchievementProgress(achievements[id], exerciseCount),
+  onTrackSelected: id => { selectedSongId = id; renderExerciseProgress(); },
+  onTracksRecovered: tracks => { seedOwnerAchievement(localStorage, scope, tracks, achievements); renderExerciseProgress(); },
   onMusicChanged: () => { songRound.reset(); songExercise.reset(); } });
 // Keep other open tabs on the same exercise page in sync with saved progress.
 window.addEventListener('storage', event => {
   if (event.key !== achievementKey(scope)) return;
   for (const id of Object.keys(achievements)) delete achievements[id];
   Object.assign(achievements, readAchievements(localStorage, scope));
-  backing.refreshAchievements();
+  refreshSongProgress();
 });
 let backingBeat = 0;
 
@@ -268,7 +280,8 @@ for (const [index, pattern] of EXERCISES.entries()) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'sc-exercise-card';
-  card.setAttribute('aria-label', 'Select exercise ' + (index + 1) + (isAkcenty ? '' : ': ' + pattern.split('').join(' ')));
+  card.dataset.baseLabel = 'Select exercise ' + (index + 1) + (isAkcenty ? '' : ': ' + pattern.split('').join(' '));
+  card.setAttribute('aria-label', card.dataset.baseLabel);
   card.innerHTML = '<div class="sc-card-heading"><span>Exercise ' + (index + 1) +
     '</span><span class="sc-card-highest"></span><span class="sc-card-state"></span></div>' + notation(pattern);
   card.addEventListener('click', () => {
@@ -278,6 +291,7 @@ for (const [index, pattern] of EXERCISES.entries()) {
   cards.push(card);
 }
 renderRecordLabels();
+renderExerciseProgress();
 
 function showCursor(cursor, highlight) {
   const { exercise, repetition, note } = cursor;
