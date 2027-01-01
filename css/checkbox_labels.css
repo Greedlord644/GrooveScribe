@@ -1,0 +1,12 @@
+/* A checkbox's label is part of the same target, including dynamically
+   created labels in backing tracks, the loop editor and song filters. */
+input[type="checkbox"]:enabled,
+label:has(input[type="checkbox"]:enabled),
+input[type="checkbox"]:enabled + label[for] {
+  cursor: pointer;
+}
+label:has(input[type="checkbox"]:enabled),
+input[type="checkbox"]:enabled + label[for] {
+  -webkit-user-select: none;
+  user-select: none;
+}

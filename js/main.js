@@ -1,3 +1,4 @@
+import { installCheckboxLabels } from './checkbox_labels.js?v=1';
 import { installBackup } from './backup_ui.js?v=3';
 // Modified 2026-12-29: initialize the personal groove library and practice navigation.
 // ES-module entry point for the Groove Scribe authoring app (index.html).
@@ -17,6 +18,8 @@ import { installGrooveBacking } from './backing_ui.js?v=28';
 import { installExercises } from './exercises.js?v=3';
 import { isLadderPage, ladderPageQuery, LADDER_PAGE, installLadderView } from './subdivision_ladder.js?v=1';
 import { installPersonalGrooves } from './personal_grooves.js?v=12';
+
+installCheckboxLabels();
 
 // Inline HTML handlers (onclick="myGrooveWriter.…") and other consumers still
 // reference these as globals, so expose them on window.

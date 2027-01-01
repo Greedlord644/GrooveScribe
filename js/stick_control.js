@@ -1,3 +1,4 @@
+import { installCheckboxLabels } from './checkbox_labels.js?v=1';
 import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
 import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, completedExerciseIndices, songAchievementProgress, saveExerciseCompletion, exerciseCompletionNotification, SongExerciseTracker, SongRoundTracker } from './song_achievements.js?v=5';
 import { installBackup } from './backup_ui.js?v=3';
@@ -9,6 +10,8 @@ import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCur
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
 import { ACCENT_EXERCISES, accentSample } from './akcenty_data.js?v=2';
+
+installCheckboxLabels();
 
 // Both practice pages use exactly the same transport, records and audio clock.
 const isAkcenty = document.body.dataset.practice === 'akcenty';

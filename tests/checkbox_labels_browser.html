@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkbox label regression test</title>
+  <link rel="stylesheet" href="../css/backing_tracks.css?v=14">
+  <link rel="stylesheet" href="../css/checkbox_labels.css?v=1">
+  <style>body{font:16px Arial,sans-serif}.backing-dialog{max-height:90vh} #result{margin-top:16px} #open-test{padding:10px}</style>
+</head>
+<body>
+  <h1>Checkbox label regression test</h1>
+  <p>Click the text beside the checkbox. The state should change exactly once, and the song picker must stay expanded.</p>
+  <button id="open-test">Open test dialog</button>
+  <dialog class="backing-dialog">
+    <h2>Song filters</h2>
+    <div id="picker" class="backing-picker">
+      <button id="trigger" class="backing-picker-trigger" aria-expanded="false"><span id="label">Choose a song</span></button>
+      <div id="panel" class="backing-picker-panel" hidden></div>
+    </div>
+    <p id="result" role="status">No changes yet</p>
+    <p><input type="checkbox" id="explicit"><label for="explicit">Explicit label</label></p>
+    <p><label><input type="checkbox" disabled> Disabled checkbox</label></p>
+    <label>Name <input type="text" value="Selectable text"></label>
+  </dialog>
+  <script type="module">
+    import { installCheckboxLabels } from '../js/checkbox_labels.js?v=1';
+    import { createTrackPicker } from '../js/backing_track_picker.js?v=5';
+    installCheckboxLabels();
+    const $=id=>document.getElementById(id);
+    let count=0;
+    const picker=createTrackPicker({
+      root:$('picker'),trigger:$('trigger'),panel:$('panel'),label:$('label'),
+      songFilters:{},onSelect:()=>{},getAchievement:id=>id==='complete'?{cleared:true,perfect:true,completedCount:12,total:12}:id==='progress'?{completedCount:3,total:12}:null,
+      onFiltersChanged:f=>{$('result').textContent='Changes: '+(++count)+' · '+Object.entries(f).filter(([,v])=>v).map(([k])=>k).join(', ');}
+    });
+    picker.render([['Test group',[{id:'fresh',name:'Not started',bpm:140},{id:'progress',name:'In progress',bpm:120},{id:'complete',name:'Completed',bpm:100}]]],'fresh','Choose a song');
+    picker.setDisabled(false);
+    $('open-test').addEventListener('click',()=>document.querySelector('dialog').showModal());
+  </script>
+</body>
+</html>
