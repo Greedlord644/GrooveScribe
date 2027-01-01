@@ -1,13 +1,13 @@
 // The picker is presentation-only: opening a group never selects audio.
 // Native buttons and disclosure elements support keyboard and touch operation.
-export function trackPickerLabel(track) {
-  return track.name + (track.genre ? ' — ' + track.genre : '') + ' · ' + track.bpm + ' BPM';
+export function trackPickerLabel(track, achievement) {
+  return track.name + (track.genre ? ' — ' + track.genre : '') + ' · ' + track.bpm + ' BPM' + (achievement?.perfect ? ' - perfect time' : '');
 }
 export function initialExpandedSection(sections,id) {
   if(sections.length===1)return 0;
   return sections.findIndex(([,members])=>members.some(t=>t.id===id));
 }
-export function createTrackPicker({root,trigger,panel,label,onSelect}) {
+export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievement=()=>null}) {
   let sections=[],selected='',emptyLabel='Loading tracks…';
   let disabled=true;
   const close=(focus=false)=>{
@@ -17,8 +17,14 @@ export function createTrackPicker({root,trigger,panel,label,onSelect}) {
   function updateSelection(id) {
     selected=id;
     const track=sections.flatMap(([,members])=>members).find(t=>t.id===id);
-    label.textContent=track?trackPickerLabel(track):emptyLabel;
+    const achievement=track&&getAchievement(track.id);
+    label.textContent=track?trackPickerLabel(track,achievement):emptyLabel;
+    trigger.classList.toggle('backing-picker-cleared',!!achievement);
+    const tracks=new Map(sections.flatMap(([,members])=>members).map(t=>[t.id,t]));
     for(const choice of panel.querySelectorAll('[data-track-id]')){
+      const item=tracks.get(choice.dataset.trackId),record=getAchievement(choice.dataset.trackId);
+      if(item)choice.textContent=trackPickerLabel(item,record);
+      choice.classList.toggle('backing-picker-cleared',!!record);
       if(choice.dataset.trackId===selected)choice.setAttribute('aria-current','true');
       else choice.removeAttribute('aria-current');
     }
@@ -43,9 +49,8 @@ export function createTrackPicker({root,trigger,panel,label,onSelect}) {
         choice.addEventListener('click',()=>{
           if(disabled)return;
           close(true);
-          // Just like a native select, choosing the already-selected track
-          // does not reset a manually changed practice BPM or restart audio.
-          if(track.id!==selected)onSelect(track.id);
+          // Reselecting a track can enable music without changing tempo.
+          onSelect(track.id);
         });
         list.append(choice);
       }

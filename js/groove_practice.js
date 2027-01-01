@@ -1,3 +1,4 @@
+import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
 // Focused fullscreen and optional timed practice for the existing MIDI player.
 export class PracticeTimer {
   constructor(now = () => performance.now()) {
@@ -82,6 +83,7 @@ export function installGroovePractice(writer) {
   const utils = writer.myGrooveUtils;
   const callbacks = utils.midiEventCallbacks;
   const timer = new PracticeTimer();
+  const wakeLock = createPracticeWakeLock();
   const timeButton = $('grooveTime');
   const dialog = $('grooveTimeDialog');
   const minutes = $('grooveMinutes');
@@ -224,6 +226,7 @@ export function installGroovePractice(writer) {
   }
   after('playEvent', () => {
     playing = true;
+    void wakeLock.setPlaying(true);
     timer.resume();
     armClocks();
     renderSetting();
@@ -231,6 +234,7 @@ export function installGroovePractice(writer) {
   });
   after('pauseEvent', () => {
     playing = false;
+    wakeLock.setPlaying(false);
     timer.pause();
     stopClocks();
     renderSetting();
@@ -238,6 +242,7 @@ export function installGroovePractice(writer) {
   });
   after('stopEvent', () => {
     playing = false;
+    wakeLock.setPlaying(false);
     timer.stop();
     stopClocks();
     renderSetting();

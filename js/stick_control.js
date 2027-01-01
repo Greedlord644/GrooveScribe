@@ -1,7 +1,9 @@
+import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
+import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, SongRoundTracker } from './song_achievements.js?v=1';
 import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=24';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=25';
 import { ExerciseRecords } from './stick_control_records.js?v=4';
 import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
@@ -51,10 +53,52 @@ let sourceHandles = new Set();
 let intervalId = null;
 let frameId = null;
 let tempo = 80;
+const wakeLock = createPracticeWakeLock();
+const achievements = readAchievements(localStorage, scope);
+const toast = document.createElement('div');
+toast.className = 'sc-achievement-toast';
+toast.setAttribute('role', 'status');
+toast.setAttribute('aria-live', 'polite');
+toast.hidden = true;
+document.body.append(toast);
+let toastTimer;
+function notifyAchievement(message, perfect) {
+  clearTimeout(toastTimer);
+  toast.replaceChildren();
+  const icon = document.createElement('span');
+  icon.className = 'sc-achievement-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = '🏆';
+  const content = document.createElement('div');
+  const title = document.createElement('strong');
+  title.textContent = message;
+  content.append(title);
+  if (perfect && message !== 'Perfect time!') {
+    const subtitle = document.createElement('div');
+    subtitle.textContent = 'Perfect time';
+    content.append(subtitle);
+  }
+  toast.append(icon, content);
+  toast.hidden = false;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+}
+const songRound = new SongRoundTracker({
+  exerciseCount, repetitions: REPETITIONS, notes: NOTES_PER_EXERCISE,
+  onComplete(round) {
+    const message = saveAchievement(achievements, round);
+    if (!message) return;
+    write(achievementKey(scope), JSON.stringify(achievements));
+    backing.refreshAchievements();
+    notifyAchievement(message, round.perfect);
+  }
+});
 const volumeButton = createVolumeButton('sc-volume');
 document.querySelector('.sc-tempo').before(volumeButton);
 const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, setPracticeTempo: bpm => updateTempo(bpm), scope,
-  pausePractice: () => { if (running || starting) pause(); } });
+  pausePractice: () => { if (running || starting) pause(); },
+  getTrackAchievement: id => achievements[id],
+  onTracksRecovered: tracks => seedOwnerAchievement(localStorage, scope, tracks, achievements),
+  onMusicChanged: () => songRound.reset() });
 let backingBeat = 0;
 
 let generation = 0;
@@ -285,11 +329,14 @@ function schedule() {
   if (!running) return;
   const now = clock();
   // Never burst through late notes after a suspended or overloaded browser.
-  if (nextAt < now - 0.04) nextAt = now + 0.045;
+  if (nextAt < now - 0.04) {
+    songRound.interrupt();
+    nextAt = now + 0.045;
+  }
   while (nextAt <= now + 0.10) {
     const cursor = nextCursor;
     const wrap = isRoundBoundary(lastScheduledCursor, cursor, mode, exerciseCount);
-    let autoTempo = null;
+    let autoTempo = null, songId = null;
     if (wrap && (mode === 'loop' || completeRoundEligible) && speedUp.checked) {
       autoTempo = speedUpTempo(scheduledTempo, speedAmount.value);
       scheduledTempo = autoTempo;
@@ -299,7 +346,10 @@ function schedule() {
     } else {
       // Use the very same scheduled note timestamp. The music's phase follows
       // the eighth-note cursor even during a tempo change or an exercise jump.
-      try { backing.controller.sync(globalThis.MIDI.Player?.ctx, nextAt, backingBeat, scheduledTempo); }
+      try {
+        backing.controller.sync(globalThis.MIDI.Player?.ctx, nextAt, backingBeat, scheduledTempo);
+        if (backing.controller.enabled && backing.controller.active && backing.controller.buffer) songId = backing.controller.track?.id || null;
+      }
       catch (error) { backing.controller.report('Backing track error: ' + error.message, true); }
       backingBeat += .5;
       if (!solo.checked) {
@@ -312,7 +362,7 @@ function schedule() {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
-    scheduled.push({ cursor, at: nextAt, bpm: scheduledTempo, endAt: nextAt + eighthNoteSeconds(scheduledTempo), wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
+    scheduled.push({ cursor, songId, at: nextAt, bpm: scheduledTempo, endAt: nextAt + eighthNoteSeconds(scheduledTempo), wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
     lastScheduledCursor = cursor;
     nextCursor = advanceCursor(cursor, mode, exerciseCount);
     nextAt += cursor.countIn > 0 ? 60 / scheduledTempo : eighthNoteSeconds(scheduledTempo);
@@ -325,11 +375,15 @@ function displayDue() {
     due = scheduled.shift();
     records.flush(due.at);
     records.observe(due.cursor, due.bpm, due.endAt);
+    const songId = backing.controller.enabled && backing.controller.active && backing.controller.track?.id === due.songId ? due.songId : null;
+    songRound.observe({cursor: due.cursor, songId, mode, audioAt: due.at, audioEnd: due.endAt,
+      wallAt: performance.now() + (due.at - now) * 1000});
     if (due.soundingNote) totalNotes++;
     if (due.wrap) completeRoundEligible = true;
     if (due.autoTempo !== null) updateTempo(due.autoTempo, false);
   }
   records.flush(now);
+  songRound.flush(now);
   if (due) showCursor(due.cursor, true);
 }
 function tick() {
@@ -347,6 +401,8 @@ function cancelPlayback(resumeMusic=false) {
   if (startedAt !== null) accumulated = elapsed();
   startedAt = null;
   running = false;
+  wakeLock.setPlaying(false);
+  if (!resumeMusic || resumeMusic !== true) songRound.reset();
   scheduledTempo = tempo;
   lastScheduledCursor = null;
   syncFocusMode();
@@ -385,6 +441,7 @@ function pause() {
   // Use the actually displayed exercise, not a future note in the look-ahead
   // queue: a mistake on the last stroke still retries the same exercise.
   const exercise = currentExercise < 0 ? chosen : currentExercise;
+  songRound.pause(exercise, clock());
   cancelPlayback(true);
   scheduled = [];
   nextCursor = resumeCursor({exercise, repetition: 1, note: 0, countIn: 0}, false);
@@ -406,6 +463,7 @@ async function start() {
     lastScheduledCursor = null;
     scheduledTempo = tempo;
     running = true;
+    void wakeLock.setPlaying(true);
     starting = false;
     nextAt = clock() + 0.06;
     startedAt = clock();

@@ -1,4 +1,4 @@
-import { createTrackPicker } from './backing_track_picker.js?v=1';
+import { createTrackPicker } from './backing_track_picker.js?v=2';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=14';
@@ -122,7 +122,7 @@ function mixerRow(channel, label, max = 100) {
     <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
   </div>`;
 }
-export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {} }) {
+export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {} }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key, scope);
   const isAkcenty = scope === 'akcenty';
@@ -194,7 +194,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   document.body.append(dialog, volumeDialog);
   const $ = id => dialog.querySelector('#' + id);
   const status = $('backing-status'), enabled = $('backing-enable');
-  const picker = createTrackPicker({root:$('backing-picker'),trigger:$('backing-track'),panel:$('backing-track-options'),label:$('backing-track-value'),onSelect:chooseTrack});
+  const picker = createTrackPicker({root:$('backing-picker'),trigger:$('backing-track'),panel:$('backing-track-options'),label:$('backing-track-value'),onSelect:chooseTrack,getAchievement:getTrackAchievement});
   const controller = new BackingAudio({
     context: () => globalThis.MIDI?.Player?.ctx,
     status: (text, error = false) => { status.textContent = text; status.dataset.error = String(error); },
@@ -259,6 +259,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       }catch{groupError=true;}
     }
     importDraft=null;pendingImportGroup=null;stopImportDetection();form.reset();importGroupTouched=false;form.hidden=true;$('backing-tempo-status').textContent='';renderImportGroups();importBusy(false);
+    updateEnabled(true);
     applySelectedTrackTempo(controller.track,setPracticeTempo);
     report(groupError?'Track saved, but could not add it to the group. Use Groups to add it.':'Saved in My Backing Tracks.',groupError);
   }
@@ -319,7 +320,10 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     globalThis.MIDI.WebAudio.practiceDestinationForNote = (note, ctx) => controller.destinationFor(note, ctx);
   }
   function saveSettings() { try { localStorage.setItem(key, JSON.stringify(settings)); } catch { } }
+  let musicIdentity = null;
   function buttonState() {
+    const nextIdentity = settings.enabled ? settings.track : null;
+    if (nextIdentity !== musicIdentity) { musicIdentity = nextIdentity; onMusicChanged(nextIdentity); }
     button.textContent = settings.enabled ? 'Music · ON' : 'Music';
     button.setAttribute('aria-pressed', String(settings.enabled));
     button.classList.toggle('practice-active', settings.enabled);
@@ -378,6 +382,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   const recovered = requestDB('readonly', 'getAll').then(items => {
     imported = items.map(migrateRange);
     recoveredTracks = true;
+    onTracksRecovered(imported);
     renderTracks();
     if (settings.enabled && !loading) return loadSelected();
   }).catch(() => {
@@ -422,8 +427,11 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   function chooseTrack(id) {
     const track=tracks.find(t=>t.id===id);
     if(!track)return;
+    if (track.id === settings.track) { if (!settings.enabled) updateEnabled(true); return; }
     pausePractice();
     settings.track=track.id;
+    settings.enabled=true;
+    controller.setEnabled(true);
     applySelectedTrackTempo(track,setPracticeTempo);
     applyTrackVolume(); saveSettings(); buttonState();renderGroups(); void loadSelected(true);
   }
@@ -634,7 +642,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     prepareTimer = setTimeout(() => { if (settings.enabled || dialog.open) controller.prepare(Number(bpm)); }, 200);
   }
   window.addEventListener('pagehide', () => controller.stop());
-  return { controller, dialog, volumeDialog, prepareTempo };
+  return { controller, dialog, volumeDialog, prepareTempo, refreshAchievements: () => picker.updateSelection(settings.track) };
 }
 
 export function installGrooveBacking(writer) {

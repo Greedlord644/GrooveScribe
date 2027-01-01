@@ -203,3 +203,12 @@
 .backing-picker-option[aria-current=true]::after { content:'✓'; position:absolute; right:10px; top:7px; }
 .backing-dialog .backing-picker-option:hover,.backing-picker-group > summary:hover { background:#f0f3f5; }
 .backing-picker :is(button,summary):focus-visible { outline:2px solid #3176ab; outline-offset:-2px; }
+/* Only the exercise pages provide song achievement data. */
+.backing-dialog .backing-picker-option.backing-picker-cleared,
+.backing-dialog .backing-picker-trigger.backing-picker-cleared {
+  background:#e6f4e8; color:#245d36;
+}
+.backing-dialog .backing-picker-option.backing-picker-cleared[aria-current=true],
+.backing-dialog .backing-picker-option.backing-picker-cleared:hover {
+  background:#d5ecd9; color:#245d36;
+}
