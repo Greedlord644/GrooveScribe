@@ -3,14 +3,14 @@ import { isSongCleared } from './song_achievements.js?v=4';
 // The picker is presentation-only: opening a group or changing a song filter
 // must never select, start, stop, or alter the tempo of any audio.
 function progressLabel(achievement) {
-  return achievement?.completedCount > 0 && achievement.total > 0
+  return !isSongCleared(achievement) && achievement?.completedCount > 0 && achievement.completedCount < achievement.total
     ? ' (' + achievement.completedCount + '/' + achievement.total + ')' : '';
 }
 function trackDetail(track, achievement) {
   return (track.genre ? ' — ' + track.genre : '') + ' · ' + track.bpm + ' BPM' + (achievement?.perfect ? ' - perfect time' : '');
 }
 export function trackPickerLabel(track, achievement) {
-  return track.name + progressLabel(achievement) + trackDetail(track, achievement);
+  return track.name + trackDetail(track, achievement) + progressLabel(achievement);
 }
 function setTrackLabel(element, track, achievement) {
   const progress = progressLabel(achievement);
@@ -21,7 +21,7 @@ function setTrackLabel(element, track, achievement) {
   const count = document.createElement('span');
   count.className = 'backing-picker-progress';
   count.textContent = progress;
-  element.replaceChildren(document.createTextNode(track.name), count, document.createTextNode(trackDetail(track, achievement)));
+  element.replaceChildren(document.createTextNode(track.name + trackDetail(track, achievement)), count);
 }
 export function initialExpandedSection(sections,id) {
   if(sections.length===1)return 0;

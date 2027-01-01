@@ -1,4 +1,4 @@
-import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousEvenBarPhase, validGridOrigin } from './backing_range.js?v=9';
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousEvenBarPhase, validGridOrigin } from './backing_range.js?v=10';
 import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
   constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST } from './constants.js';
@@ -73,6 +73,7 @@ export class BackingAudio {
     this.failedTempos = new Set();
     this.generation = 0;
     this.active = null;
+    this.playingSources = new Set();
     this.lastClock = null;
   }
   mixer(ctx = this.context()) {
@@ -269,8 +270,11 @@ export class BackingAudio {
     this.prepare(bpm);
     const buses = this.mixer(ctx);
     const beats = this.track.beats || this.track.bars * 4;
-    if (this.resumePhase !== null) {
-      this.phaseOffset=this.resumePhase-beat;
+    // Retain the requested resume anchor until a source has actually started.
+    // The look-ahead scheduler can consume resumePhase before that time.
+    const resumeAnchor = this.resumePhase;
+    if (resumeAnchor !== null) {
+      this.phaseOffset=resumeAnchor-beat;
       this.resumePhase=null;
     }
     const target = mod(beat+this.phaseOffset, beats);
@@ -297,13 +301,21 @@ export class BackingAudio {
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(1, at + fade);
     node.start(at, phase / beats * buffer.duration);
-    node.onended = () => { node.disconnect(); gain.disconnect(); };
-    this.active = { node, gain, buffer, bpm, beat: phase, when: at };
+    const scheduled = { node, gain, buffer, bpm, beat: phase, when: at, until: Infinity,
+      resumeAnchor: resumeAnchor ?? (active && active.when > ctx.currentTime ? active.resumeAnchor : null) };
+    this.playingSources.add(scheduled);
+    node.onended = () => {
+      this.playingSources.delete(scheduled);
+      if (this.active === scheduled) this.active = null;
+      node.disconnect(); gain.disconnect();
+    };
+    this.active = scheduled;
     if (active) {
       active.gain.gain.cancelScheduledValues(at);
       active.gain.gain.setValueAtTime(1, at);
       active.gain.gain.linearRampToValueAtTime(0, at + fade);
-      stopNode(active.node, at + fade + .002);
+      active.until = at + fade + .002;
+      stopNode(active.node, active.until);
     }
     const shifted = Math.abs(rate - 1) > .001;
     this.report(this.track.name + ' · ' + bpm + ' BPM' + (shifted ? ' · tempo processing / varispeed' : ' · synchronized'));
@@ -316,19 +328,36 @@ export class BackingAudio {
     this.sync(clock.ctx, when, beat, clock.bpm);
   }
   silence() {
-    const active = this.active;
-    if (!active) return;
+    if (!this.playingSources.size && !this.active) return;
     const at = this.ctx.currentTime;
-    active.gain.gain.cancelScheduledValues(at);
-    active.gain.gain.setValueAtTime(0, at);
-    stopNode(active.node, at);
+    // Cancel *every* scheduled or fading source, not only the latest source.
+    // A crossfade may have been queued beyond the instant of the pause.
+    for (const source of this.playingSources) {
+      source.gain.gain.cancelScheduledValues(at);
+      source.gain.gain.setValueAtTime(0, at);
+      source.until = at;
+      stopNode(source.node, at);
+    }
+    this.playingSources.clear();
     this.active = null;
   }
-  pause() {
-    if (this.active && this.track && this.selection && this.enabled) {
-      const active=this.active, beats=this.selection.end-this.selection.start;
-      const phase=mod(active.beat+Math.max(0,this.ctx.currentTime-active.when)*active.bpm/60,beats);
-      this.resumePhase=previousEvenBarPhase(this.selection,phase);
+  pause(at = this.ctx?.currentTime) {
+    if (this.active && this.track && this.selection && this.enabled && Number.isFinite(at)) {
+      const beats=this.selection.end-this.selection.start;
+      // The newest scheduled source is not necessarily audible yet. Find the
+      // source whose real playback interval contains the exact pause instant.
+      const audible=[...this.playingSources]
+        .filter(source=>source.when<=at && at<source.until)
+        .sort((a,b)=>b.when-a.when)[0];
+      if (audible) {
+        const phase=mod(audible.beat+(at-audible.when)*audible.bpm/60,beats);
+        this.resumePhase=previousEvenBarPhase(this.selection,phase);
+      } else {
+        // Pausing again during a count-in or just before the queued first
+        // downbeat must not rewind the music a second time.
+        this.resumePhase=this.active.resumeAnchor ?? this.resumePhase
+          ?? previousEvenBarPhase(this.selection,this.active.beat);
+      }
     }
     this.lastClock=null; this.silence();
   }

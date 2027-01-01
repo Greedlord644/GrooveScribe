@@ -57,11 +57,12 @@ describe('Song progress presentation',()=>{
     expect(songAchievementProgress({cleared:true,perfect:false},24)).toEqual({completedCount:24,total:24,cleared:true,perfect:false});
     expect(songAchievementProgress(undefined,24)).toBe(null);
   });
-  it('adds progress immediately after the name and retains BPM and the perfect label',()=>{
+  it('adds partial progress after BPM and omits the count on completed songs',()=>{
     const track={name:'Track A',bpm:140};
-    expect(trackPickerLabel(track,songAchievementProgress({completed:[1,2,3]},24))).toBe('Track A (3/24) · 140 BPM');
-    expect(trackPickerLabel(track,songAchievementProgress({bestMs:1000,perfect:true},12))).toBe('Track A (12/12) · 140 BPM - perfect time');
+    expect(trackPickerLabel(track,songAchievementProgress({completed:[1,2,3]},24))).toBe('Track A · 140 BPM (3/24)');
+    expect(trackPickerLabel(track,songAchievementProgress({bestMs:1000,perfect:true},12))).toBe('Track A · 140 BPM - perfect time');
     expect(trackPickerLabel(track,null)).toBe('Track A · 140 BPM');
+    expect(trackPickerLabel(track,songAchievementProgress({cleared:true,perfect:false},12))).toBe('Track A · 140 BPM');
   });
   it('keeps the two filters independent, and applies both without hiding partial songs',()=>{
     const partial=songAchievementProgress({completed:[0]},12);
@@ -74,17 +75,22 @@ describe('Song progress presentation',()=>{
     expect(normalizeSongFilters({hideCompleted:'true',hidePerfect:1})).toEqual({hideCompleted:false,hidePerfect:false});
   });
   it('updates colored rows and distinct progress spans as an exercise is completed',()=>withPicker(({picker,choice,label,trigger,achievements})=>{
-    expect(choice('a').textContent).toBe('Partial (3/12) · 140 BPM');
+    expect(choice('a').textContent).toBe('Partial · 140 BPM (3/12)');
     const progress=choice('a').findAll(el=>el.className==='backing-picker-progress')[0];
     expect(progress.textContent).toBe(' (3/12)');
     expect(choice('a').classList.contains('backing-picker-cleared')).toBe(false);
     expect(choice('b').classList.contains('backing-picker-cleared')).toBe(true);
+    expect(choice('b').findAll(el=>el.className==='backing-picker-progress')).toHaveLength(0);
     expect(trigger.classList.contains('backing-picker-cleared')).toBe(true);
-    expect(label.textContent).toBe('Cleared (12/12) · 130 BPM');
+    expect(label.textContent).toBe('Cleared · 130 BPM');
     achievements.a.completed.push(7);picker.updateSelection('a');
-    expect(choice('a').textContent).toBe('Partial (4/12) · 140 BPM');
+    expect(choice('a').textContent).toBe('Partial · 140 BPM (4/12)');
     expect(trigger.classList.contains('backing-picker-cleared')).toBe(false);
-    expect(label.textContent).toBe('Partial (4/12) · 140 BPM');
+    expect(label.textContent).toBe('Partial · 140 BPM (4/12)');
+    achievements.a={cleared:true,perfect:false};picker.updateSelection('a');
+    expect(label.textContent).toBe('Partial · 140 BPM');
+    expect(trigger.classList.contains('backing-picker-cleared')).toBe(true);
+    expect(choice('a').findAll(el=>el.className==='backing-picker-progress')).toHaveLength(0);
   }));
   it('filter changes never select a track or replace the current selected song',()=>withPicker(({choice,change,chosen,label,filterChanges})=>{
     change('hidePerfect',true);
@@ -95,7 +101,7 @@ describe('Song progress presentation',()=>{
     expect(choice('a').hidden).toBe(false);
     expect(choice('b').hidden).toBe(true);
     expect(choice('c').hidden).toBe(true);
-    expect(label.textContent).toBe('Cleared (12/12) · 130 BPM');
+    expect(label.textContent).toBe('Cleared · 130 BPM');
     expect(choice('b').attributes['aria-current']).toBe('true');
     expect(chosen).toEqual([]);
     expect(filterChanges).toEqual([{hideCompleted:false,hidePerfect:true},{hideCompleted:true,hidePerfect:true}]);

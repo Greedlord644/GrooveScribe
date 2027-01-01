@@ -154,13 +154,19 @@ export function migrateRange(track) {
 }
 // Rewind to the last completed even-numbered source measure (2, 4, 6…).
 // Bar numbers are one-based; selection phases are zero-based quarter notes.
-// Never jump outside the saved loop: use its start if no earlier even bar fits.
+// If the previous even measure lies before the loop, prefer the current even
+// measure's downbeat when it is available. Otherwise stay inside the range.
 export function previousEvenBarPhase(selection, phase) {
   const absolute = selection.start + phase;
   const currentBar = Math.floor((absolute+1e-7)/4)+1;
   const previousEvenBar = 2*Math.floor((currentBar-1)/2);
   const target = (previousEvenBar-1)*4;
-  return clamp(target-selection.start,0,Math.max(0,selection.end-selection.start-1));
+  if (target >= selection.start && target < selection.end) return target-selection.start;
+  const currentDownbeat=(currentBar-1)*4;
+  if (currentBar%2===0 && currentDownbeat>=selection.start && currentDownbeat<selection.end && currentDownbeat<=absolute+1e-7) {
+    return currentDownbeat-selection.start;
+  }
+  return 0;
 }
 // Small BPM corrections keep musical bar/beat identities. A materially
 // different pulse (e.g. correcting a half/double interpretation) instead
