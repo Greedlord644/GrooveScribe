@@ -1,5 +1,5 @@
 import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
-import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, SongRoundTracker } from './song_achievements.js?v=1';
+import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, SongRoundTracker } from './song_achievements.js?v=2';
 import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
@@ -376,8 +376,7 @@ function displayDue() {
     records.flush(due.at);
     records.observe(due.cursor, due.bpm, due.endAt);
     const songId = backing.controller.enabled && backing.controller.active && backing.controller.track?.id === due.songId ? due.songId : null;
-    songRound.observe({cursor: due.cursor, songId, mode, audioAt: due.at, audioEnd: due.endAt,
-      wallAt: performance.now() + (due.at - now) * 1000});
+    songRound.observe({cursor: due.cursor, songId, mode, audioAt: due.at, audioEnd: due.endAt});
     if (due.soundingNote) totalNotes++;
     if (due.wrap) completeRoundEligible = true;
     if (due.autoTempo !== null) updateTempo(due.autoTempo, false);

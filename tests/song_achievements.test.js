@@ -1,5 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {SongRoundTracker,saveAchievement,seedOwnerAchievement,readAchievements,achievementKey} from '../js/song_achievements.js';
+import {EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, advanceCursor, startCursor} from '../js/stick_control_data.js';
+import {ACCENT_EXERCISES} from '../js/akcenty_data.js';
 import {trackPickerLabel} from '../js/backing_track_picker.js';
 import {localValues} from '../js/backup_data.js';
 
@@ -8,7 +10,7 @@ function setup() {
   const tracker=new SongRoundTracker({exerciseCount:2,repetitions:2,notes:2,onComplete:r=>rounds.push(r)});
   const note=(i,t,options={})=>tracker.observe({
     cursor:{exercise:Math.floor(i/4),repetition:Math.floor(i%4/2)+1,note:i%2,countIn:0},
-    songId:'track',mode:'all',audioAt:t,audioEnd:t+1,wallAt:t*1000,...options
+    songId:'track',mode:'all',audioAt:t,audioEnd:t+1,...options
   });
   return {tracker,note,rounds};
 }
@@ -21,20 +23,20 @@ describe('Song achievement transport',()=>{
     for(let i=0;i<8;i++)note(i,8+i);
     tracker.flush(16);expect(rounds).toHaveLength(2);
   });
-  it('includes paused time, resumes at the same exercise and requires all its repetitions again',()=>{
+  it('excludes paused time, resumes at the same exercise and requires all its repetitions again',()=>{
     const {tracker,note,rounds}=setup();
     for(let i=0;i<6;i++)note(i,i);
     tracker.pause(1,5.5);
     for(let i=4;i<8;i++)note(i,20+i-4);
     tracker.flush(24);
-    expect(rounds).toEqual([{songId:'track',elapsedMs:24000,perfect:false}]);
+    expect(rounds).toEqual([{songId:'track',elapsedMs:9500,perfect:false}]);
   });
   it('preserves interruption when retrying the very first exercise',()=>{
     const {tracker,note,rounds}=setup();
     note(0,0);note(1,1);tracker.pause(0,1.3);
     for(let i=0;i<8;i++)note(i,10+i);
     tracker.flush(18);
-    expect(rounds).toEqual([{songId:'track',elapsedMs:18000,perfect:false}]);
+    expect(rounds).toEqual([{songId:'track',elapsedMs:9300,perfect:false}]);
   });
   it('does not count a partial, manually skipped, muted-off or mixed-song round',()=>{
     for(const opts of [{mode:'loop'},{songId:'other'},{songId:null}]){
@@ -49,7 +51,7 @@ describe('Song achievement transport',()=>{
     for(let i=0;i<8;i++)note(i,8+i);
     tracker.flush(16);expect(rounds).toHaveLength(1);
   });
-  it('ignores count-in, including a resume count-in, but includes resume count-in in wall time',()=>{
+  it('excludes both initial and resumed count-in and includes the failed practice time',()=>{
     const {tracker,note,rounds}=setup();
     note(0,0,{cursor:{countIn:4},songId:null});
     for(let i=0;i<4;i++)note(i,4+i);
@@ -57,7 +59,33 @@ describe('Song achievement transport',()=>{
     note(0,15,{cursor:{countIn:4},songId:null});
     for(let i=0;i<8;i++)note(i,19+i);
     tracker.flush(27);
-    expect(rounds[0]).toEqual({songId:'track',elapsedMs:23000,perfect:false});
+    expect(rounds[0]).toEqual({songId:'track',elapsedMs:11500,perfect:false});
+  });
+  it('does not accumulate time when the user pauses again during a resumed count-in',()=>{
+    const {tracker,note,rounds}=setup();
+    note(0,0);note(1,1);tracker.pause(0,1.5);
+    note(0,10,{cursor:{countIn:4},songId:null});
+    tracker.pause(0,11.5);
+    note(0,100,{cursor:{countIn:4},songId:null});
+    for(let i=0;i<8;i++)note(i,104+i);
+    tracker.flush(112);
+    expect(rounds[0]).toEqual({songId:'track',elapsedMs:9500,perfect:false});
+  });
+  it('requires all 12 Akcenty or 24 Stick Control exercises, with twenty repetitions each',()=>{
+    expect(ACCENT_EXERCISES).toHaveLength(12);
+    expect(EXERCISES).toHaveLength(24);
+    expect(REPETITIONS).toBe(20);
+    for(const exercises of [ACCENT_EXERCISES,EXERCISES]){
+      const rounds=[], tracker=new SongRoundTracker({exerciseCount:exercises.length,repetitions:REPETITIONS,notes:NOTES_PER_EXERCISE,onComplete:r=>rounds.push(r)});
+      let cursor=startCursor('all',0,false),time=0;
+      const count=exercises.length*REPETITIONS*NOTES_PER_EXERCISE;
+      for(let i=0;i<count;i++){
+        tracker.observe({cursor,songId:'track',mode:'all',audioAt:time,audioEnd:time+.25});
+        cursor=advanceCursor(cursor,'all',exercises.length);time+=.25;
+      }
+      tracker.flush(time-.01);expect(rounds).toHaveLength(0);
+      tracker.flush(time);expect(rounds).toEqual([{songId:'track',elapsedMs:time*1000,perfect:true}]);
+    }
   });
   it('does not clear when pausing before the very last note ends',()=>{
     const {tracker,note,rounds}=setup();
@@ -67,12 +95,12 @@ describe('Song achievement transport',()=>{
     for(let i=4;i<8;i++)note(i,10+i-4);
     tracker.flush(14);expect(rounds[0].perfect).toBe(false);
   });
-  it('uses the wall clock for pauses even when the audio clock is suspended',()=>{
+  it('uses the audio clock even when the wall clock advances during a pause',()=>{
     const {tracker,note,rounds}=setup();
     for(let i=0;i<4;i++)note(i,i);
     tracker.pause(0,3.8);
     for(let i=0;i<8;i++)note(i,4+i,{wallAt:(30+i)*1000});
-    tracker.flush(12);expect(rounds[0].elapsedMs).toBe(38000);
+    tracker.flush(12);expect(rounds[0].elapsedMs).toBe(11800);
   });
 });
 function fakeStorage(initial={}) {

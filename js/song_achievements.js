@@ -44,7 +44,8 @@ export function seedOwnerAchievement(storage, scope, tracks, records) {
 // Advance only from notes whose due time has been reached. In standard mode,
 // every note of all 20 repetitions of every exercise must occur in order.
 // A pause restarts the CURRENT exercise but retains earlier completed exercises
-// and includes the time spent paused in the record. A skip / music change
+// and keeps only elapsed playing time, excluding pauses and every count-in.
+// Unfinished playing attempts still count towards the time. A skip / music change
 // abandons the entire attempt. The final note must finish before award.
 export class SongRoundTracker {
   constructor({exerciseCount, repetitions, notes, onComplete = () => {}}) {
@@ -65,10 +66,14 @@ export class SongRoundTracker {
       return;
     }
     this.interrupt();
+    if (this.attempt.activeSince !== null) {
+      this.attempt.playedMs += Math.max(0, audioNow - this.attempt.activeSince) * 1000;
+      this.attempt.activeSince = null;
+    }
     this.attempt.next = index;
     this.pending = null;
   }
-  observe({cursor, songId, mode, audioAt, audioEnd, wallAt}) {
+  observe({cursor, songId, mode, audioAt, audioEnd}) {
     if (cursor.countIn > 0) return;
     this.flush(audioAt);
     if (!songId || mode !== 'all') { this.reset(); return; }
@@ -76,17 +81,18 @@ export class SongRoundTracker {
     if (this.attempt && (songId !== this.attempt.songId || index !== this.attempt.next)) this.reset();
     if (!this.attempt) {
       if (index !== 0) return;
-      this.attempt = {songId, startWall: wallAt, next: 0, perfect: true};
+      this.attempt = {songId, playedMs: 0, activeSince: null, next: 0, perfect: true};
     }
+    // A resumed attempt starts accumulating again only on its first real note.
+    if (this.attempt.activeSince === null) this.attempt.activeSince = audioAt;
     this.attempt.next++;
-    if (this.attempt.next === this.total) this.pending = {
-      audioEnd, wallEnd: wallAt + (audioEnd - audioAt) * 1000
-    };
+    if (this.attempt.next === this.total) this.pending = {audioEnd};
   }
   flush(audioNow) {
     if (!this.pending || audioNow < this.pending.audioEnd - 1e-8) return false;
     const round = {songId: this.attempt.songId,
-      elapsedMs: this.pending.wallEnd - this.attempt.startWall, perfect: this.attempt.perfect};
+      elapsedMs: this.attempt.playedMs + Math.max(0, this.pending.audioEnd - this.attempt.activeSince) * 1000,
+      perfect: this.attempt.perfect};
     this.reset();
     this.onComplete(round);
     return true;
