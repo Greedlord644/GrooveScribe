@@ -152,18 +152,18 @@ export function migrateRange(track) {
     loopRange:previous ? {start:previous.start*4,end:previous.end*4}:null,
     presets:Array.isArray(track.presets)?track.presets:[], cuts:Array.isArray(track.cuts)?track.cuts:[]};
 }
-// Rewind to the last completed even-numbered source measure (2, 4, 6…).
+// Rewind to the last completed odd-numbered source measure (1, 3, 5…).
 // Bar numbers are one-based; selection phases are zero-based quarter notes.
-// If the previous even measure lies before the loop, prefer the current even
+// If the previous odd measure lies before the loop, prefer the current odd
 // measure's downbeat when it is available. Otherwise stay inside the range.
-export function previousEvenBarPhase(selection, phase) {
+export function previousOddBarPhase(selection, phase) {
   const absolute = selection.start + phase;
   const currentBar = Math.floor((absolute+1e-7)/4)+1;
-  const previousEvenBar = 2*Math.floor((currentBar-1)/2);
-  const target = (previousEvenBar-1)*4;
+  const previousOddBar = 2*Math.floor((currentBar-2)/2)+1;
+  const target = (previousOddBar-1)*4;
   if (target >= selection.start && target < selection.end) return target-selection.start;
   const currentDownbeat=(currentBar-1)*4;
-  if (currentBar%2===0 && currentDownbeat>=selection.start && currentDownbeat<selection.end && currentDownbeat<=absolute+1e-7) {
+  if (currentBar%2===1 && currentDownbeat>=selection.start && currentDownbeat<selection.end && currentDownbeat<=absolute+1e-7) {
     return currentDownbeat-selection.start;
   }
   return 0;

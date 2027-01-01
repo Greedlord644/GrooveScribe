@@ -1,7 +1,7 @@
 import { initialExpandedSection, trackPickerLabel } from '../js/backing_track_picker.js';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_TRACKS, GrooveBackingClock, mod, trackBeats, loopLength, BackingAudio, clampVolume, automaticLoopBeats, automaticLoopBars } from '../js/backing_audio.js';
-import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, remapTempoRange, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousEvenBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
+import { downbeatOrigin, validGridOrigin, GridAlignmentHistory, remapTempoRange, planTimelineCut, makeLoopBuffer, previewLeadAudio, snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, previewPlan, previewPositionAt, nextPreviewClick, resizeSnapped, moveSnapped, selectSnapped, nearestBoundary, normalizeRange, snapBeat, boundarySeconds, moveRange, resizeRange, estimateFirstBeat, beatLabel, describeRange, migrateRange, previousOddBarPhase, cutAudio, applyCuts, remapAfterCut } from '../js/backing_range.js';
 import { normalizeMusic, softPeak } from '../js/backing_normalize.js';
 import { readBackingLinks, linkBacking, unlinkBacking, updateBackingLinkNames, removeBackingLinks } from '../js/backing_links.js';
 import { stretchLoop } from '../js/backing_stretch.js';
@@ -71,7 +71,7 @@ describe('backing track beat clock',()=>{
     expect(Math.abs(crossings-220)<4).toBe(true);
     expect(slower.every(Number.isFinite)).toBe(true);
   });
-  it('schedules a source on shared clock, rewinds to the preceding even source measure on pause and preserves resume through count-in',()=>{
+  it('schedules a source on shared clock, rewinds to the preceding odd source measure on pause and preserves resume through count-in',()=>{
     const mockParam=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},cancelScheduledValues(){},setTargetAtTime(){}});
     const started=[],stopped=[];
     const ctx={currentTime:0,destination:{},createGain:()=>({gain:mockParam(),connect(){},disconnect(){}}),
@@ -80,17 +80,17 @@ describe('backing track beat clock',()=>{
     audio.enabled=true;audio.track={name:'Fixture',bpm:145,bars:125,beats:500};audio.selection={start:0,end:500};audio.buffer={duration:loopLength(125,145)};
     audio.sync(ctx,.05,0,145);expect(started).toEqual([[.05,0]]);
     ctx.currentTime=.05+4*60/145;audio.sync(ctx,ctx.currentTime,4,145);expect(started.length).toBe(1);
-    // Pause on bar 120, beat 3. Resume from completed bar 118, beat 1.
+    // Pause on bar 120, beat 3. Resume from completed bar 119, beat 1.
     ctx.currentTime=.05+478*60/145;audio.pause();
-    expect(audio.resumePhase).toBe(468);expect(stopped.length).toBe(1);
-    audio.waitForCountIn();expect(audio.resumePhase).toBe(468);
+    expect(audio.resumePhase).toBe(472);expect(stopped.length).toBe(1);
+    audio.waitForCountIn();expect(audio.resumePhase).toBe(472);
     audio.sync(ctx,ctx.currentTime+.05,0,145);
-    expect(started[1][1]).toBeCloseTo(468*60/145);
+    expect(started[1][1]).toBeCloseTo(472*60/145);
     ctx.currentTime+=.05+4*60/145;audio.sync(ctx,ctx.currentTime,4,145);expect(started.length).toBe(2);
     audio.stop();expect(audio.resumePhase).toBe(null);expect(audio.phaseOffset).toBe(0);
     audio.clearTrack();expect(audio.track).toBe(null);expect(audio.buffer).toBe(null);
-    expect(previousEvenBarPhase({start:29,end:50},2)).toBe(0);
-    expect(previousEvenBarPhase({start:29,end:50},12)).toBe(7);
+    expect(previousOddBarPhase({start:29,end:50},2)).toBe(0);
+    expect(previousOddBarPhase({start:29,end:50},12)).toBe(3);
   });
 });
 describe('quarter-note loop selection and local editing',()=>{
@@ -599,24 +599,25 @@ describe('collapsible backing track picker',()=>{
   });
 });
 
-describe('resume at previous even-numbered source bar',()=>{
+describe('resume at previous odd-numbered source bar',()=>{
   it('rewinds one or two measures based on the printed one-based bar number',()=>{
     const track={start:0,end:500};
-    expect(previousEvenBarPhase(track,478)).toBe(468); // 120.3 -> 118.1
-    expect(previousEvenBarPhase(track,482)).toBe(476); // 121.3 -> 120.1
-    expect(previousEvenBarPhase(track,484)).toBe(476); // 122.1 -> 120.1
-    expect(previousEvenBarPhase(track,0)).toBe(0);
-    expect(previousEvenBarPhase(track,5)).toBe(4); // 2.2 -> 2.1 when bar 0 is unavailable
-    expect(previousEvenBarPhase(track,8)).toBe(4); // 3.1 -> 2.1
+    expect(previousOddBarPhase(track,478)).toBe(472); // 120.3 -> 119.1
+    expect(previousOddBarPhase(track,482)).toBe(472); // 121.3 -> 119.1
+    expect(previousOddBarPhase(track,484)).toBe(480); // 122.1 -> 121.1
+    expect(previousOddBarPhase(track,0)).toBe(0);
+    expect(previousOddBarPhase(track,5)).toBe(0); // 2.2 -> 1.1
+    expect(previousOddBarPhase(track,8)).toBe(0); // 3.1 -> 1.1
   });
   it('uses the track grid rather than loop-relative bar numbers and never leaves the loop',()=>{
     const range={start:32,end:56}; // begins on 9.1
-    expect(previousEvenBarPhase(range,2)).toBe(0); // no earlier even inside range
-    expect(previousEvenBarPhase(range,7)).toBe(4); // 10.4 -> 10.1 when bar 8 is unavailable
-    expect(previousEvenBarPhase(range,8)).toBe(4); // 11.1 -> 10.1
-    expect(previousEvenBarPhase(range,17)).toBe(12); // 13.2 -> 12.1
-    expect(previousEvenBarPhase({start:29.5,end:50},12)).toBe(6.5); // 11.2+ -> 10.1
-    expect(previousEvenBarPhase({start:33,end:34},.5)).toBe(0);
+    expect(previousOddBarPhase(range,2)).toBe(0); // no earlier odd inside range
+    expect(previousOddBarPhase(range,7)).toBe(0); // 10.4 -> 9.1
+    expect(previousOddBarPhase(range,8)).toBe(0); // 11.1 -> 9.1
+    expect(previousOddBarPhase(range,17)).toBe(8); // 13.2 -> 11.1
+    expect(previousOddBarPhase({start:29.5,end:50},12)).toBe(2.5); // 11.2+ -> 9.1
+    expect(previousOddBarPhase({start:33,end:34},.5)).toBe(0);
+    expect(previousOddBarPhase({start:28,end:50},5)).toBe(4); // 9.2 -> 9.1 if 7.1 is outside selection
   });
 });
 
@@ -661,7 +662,7 @@ describe('Pause and resume from the actual audible position',()=>{
     audio.sync(ctx,boundary,480,150); // new tempo scheduled 50 ms ahead
     expect(nodes).toHaveLength(2);
     audio.pause(ctx.currentTime);
-    expect(audio.resumePhase).toBe(468); // 118.1, not 120.1
+    expect(audio.resumePhase).toBe(472); // 119.1, not 121.1
     expect(nodes[0].stops.at(-1)).toBe(ctx.currentTime);
     expect(nodes[1].stops.at(-1)).toBe(ctx.currentTime);
     expect(audio.playingSources.size).toBe(0);
@@ -669,8 +670,8 @@ describe('Pause and resume from the actual audible position',()=>{
     const restartAt=ctx.currentTime+4*60/150+.06;
     ctx.currentTime=restartAt-.05;audio.sync(ctx,restartAt,0,150);
     expect(nodes[2].starts[0][0]).toBe(restartAt);
-    expect(nodes[2].starts[0][1]).toBeCloseTo(468*60/bpm,7);
-    expect(beatLabel(audio.active.beat)).toBe('118.1');
+    expect(nodes[2].starts[0][1]).toBeCloseTo(472*60/bpm,7);
+    expect(beatLabel(audio.active.beat)).toBe('119.1');
     ctx.currentTime=restartAt+.5*60/150;audio.sync(ctx,ctx.currentTime,.5,150);
     expect(nodes).toHaveLength(3); // no extra start or phase shift after resume
   });
@@ -678,23 +679,52 @@ describe('Pause and resume from the actual audible position',()=>{
     const {audio,ctx,nodes,bpm}=fixture();
     audio.sync(ctx,.06,0,bpm);
     ctx.currentTime=.06+478*60/bpm;audio.pause();
-    expect(audio.resumePhase).toBe(468);
+    expect(audio.resumePhase).toBe(472);
     audio.waitForCountIn();audio.pause();
-    expect(audio.resumePhase).toBe(468);
+    expect(audio.resumePhase).toBe(472);
     const scheduled=ctx.currentTime+.06;audio.sync(ctx,scheduled,0,bpm);
     ctx.currentTime=scheduled-.02;audio.pause();
-    expect(audio.resumePhase).toBe(468);
+    expect(audio.resumePhase).toBe(472);
     const restart=ctx.currentTime+.06;audio.sync(ctx,restart,0,bpm);
-    expect(nodes[2].starts[0][1]).toBeCloseTo(468*60/bpm,7);
+    expect(nodes[2].starts[0][1]).toBeCloseTo(472*60/bpm,7);
+  });
+  it('keeps the paused music anchor when selecting a different exercise, even repeatedly',()=>{
+    for (const patterns of [ACCENT_EXERCISES,EXERCISES]) {
+      const {audio,ctx,nodes,bpm}=fixture();
+      audio.sync(ctx,.06,0,bpm);
+      ctx.currentTime=.06+478*60/bpm;
+      audio.pause(ctx.currentTime);
+      expect(audio.resumePhase).toBe(472);
+      // The manual selection path pauses rather than stopping the backing
+      // controller. A new pattern starts at repetition one, with count-in.
+      let cursor;
+      for (const exercise of [3,7,patterns.length-1]) {
+        audio.pause();
+        cursor=startCursor('all',exercise,false);
+        expect(audio.resumePhase).toBe(472);
+        expect(audio.active).toBe(null);
+        expect(nodes).toHaveLength(1);
+      }
+      cursor=resumeCursor(cursor,true);
+      for(let i=0;i<4;i++)cursor=advanceCursor(cursor,'all',patterns.length);
+      expect(cursor).toEqual({exercise:patterns.length-1,repetition:1,note:0,countIn:0});
+      const restart=ctx.currentTime+4*60/bpm+.06;
+      audio.sync(ctx,restart,0,bpm);
+      expect(nodes[1].starts[0][1]).toBeCloseTo(472*60/bpm,7);
+      expect(beatLabel(audio.selection.start+audio.active.beat)).toBe('119.1');
+      audio.stop();
+      audio.sync(ctx,restart+1,0,bpm);
+      expect(nodes[2].starts[0][1]).toBe(0); // intentional Reset still starts over
+    }
   });
   it('uses the original song grid with a saved loop, including a non-bar-aligned start',()=>{
     const {audio,ctx,nodes,bpm}=fixture({start:29.5,end:50});
     audio.sync(ctx,.06,0,bpm);
     ctx.currentTime=.06+12*60/bpm;audio.pause();
-    expect(audio.resumePhase).toBe(6.5);
+    expect(audio.resumePhase).toBe(2.5);
     const restart=ctx.currentTime+.06;audio.sync(ctx,restart,0,bpm);
-    expect(nodes[1].starts[0][1]).toBeCloseTo(6.5*60/bpm,7);
-    expect(beatLabel(audio.selection.start+audio.active.beat)).toBe('10.1');
+    expect(nodes[1].starts[0][1]).toBeCloseTo(2.5*60/bpm,7);
+    expect(beatLabel(audio.selection.start+audio.active.beat)).toBe('9.1');
   });
   it('tests the same restart cursor and four-click count-in used by Akcenty and Stick Control',()=>{
     for(const patterns of [ACCENT_EXERCISES,EXERCISES]){
@@ -709,7 +739,7 @@ describe('Pause and resume from the actual audible position',()=>{
         cursor=advanceCursor(cursor,'all',patterns.length);
       }
       ctx.currentTime=firstAt+478.1*60/bpm;audio.pause(ctx.currentTime);
-      expect(audio.resumePhase).toBe(468);
+      expect(audio.resumePhase).toBe(472);
       const exercise=cursor.exercise;
       cursor=resumeCursor(cursor,true);
       let when=ctx.currentTime+.06;
@@ -724,8 +754,8 @@ describe('Pause and resume from the actual audible position',()=>{
       ctx.currentTime=when-.04;
       audio.sync(ctx,when,0,bpm);
       expect(nodes.at(-1).starts[0][0]).toBe(when);
-      expect(nodes.at(-1).starts[0][1]).toBeCloseTo(468*60/bpm,7);
-      expect(beatLabel(audio.selection.start+audio.active.beat)).toBe('118.1');
+      expect(nodes.at(-1).starts[0][1]).toBeCloseTo(472*60/bpm,7);
+      expect(beatLabel(audio.selection.start+audio.active.beat)).toBe('119.1');
     }
   });
 });

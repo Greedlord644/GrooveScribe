@@ -1,7 +1,7 @@
 import { detectAudioTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
-import { automaticLoopBeats } from './backing_audio.js?v=16';
+import { automaticLoopBeats } from './backing_audio.js?v=17';
 import { clamp, beatSeconds, barSeconds, boundarySeconds, beatLabel, durationLabel, normalizeRange, downbeatOrigin, validGridOrigin, GridAlignmentHistory,
-  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewLeadAudio, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, planTimelineCut, remapTempoRange, remapAfterCut } from './backing_range.js?v=10';
+  snapGridBeat, normalizeSnapped, normalizeFree, isOffGrid, resizeSnapped, moveSnapped, nearestBoundary, selectSnapped, previewPlan, previewLeadAudio, previewPositionAt, nextPreviewClick, describeRange, estimateFirstBeat, makeLoopBuffer, waveformPeaks, cutAudio, planTimelineCut, remapTempoRange, remapAfterCut } from './backing_range.js?v=11';
 import { savedGrooves } from './backing_links.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 

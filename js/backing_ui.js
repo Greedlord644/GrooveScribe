@@ -1,9 +1,9 @@
 import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=6';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=16';
-import { createLoopEditor } from './backing_loop_editor.js?v=16';
-import { describeRange, durationLabel, migrateRange, beatLabel } from './backing_range.js?v=10';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=17';
+import { createLoopEditor } from './backing_loop_editor.js?v=17';
+import { describeRange, durationLabel, migrateRange, beatLabel } from './backing_range.js?v=11';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
 
 import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';

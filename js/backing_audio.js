@@ -1,4 +1,4 @@
-import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousEvenBarPhase, validGridOrigin } from './backing_range.js?v=10';
+import { estimateFirstBeat, normalizeRange, makeLoopBuffer, migrateRange, applyCuts, previousOddBarPhase, validGridOrigin } from './backing_range.js?v=11';
 import { normalizeMusic, softPeak } from './backing_normalize.js?v=1';
 import { constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL,
   constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_SNARE_GHOST } from './constants.js';
@@ -354,14 +354,14 @@ export class BackingAudio {
         .sort((a,b)=>b.when-a.when)[0];
       if (audible) {
         const phase=mod(audible.beat+(at-audible.when)*audible.bpm/60,beats);
-        this.resumePhase=previousEvenBarPhase(this.selection,phase);
+        this.resumePhase=previousOddBarPhase(this.selection,phase);
         this.onResumePosition({fromBeat:this.selection.start+phase, toBeat:this.selection.start+this.resumePhase,
           atLoopStart:this.resumePhase===0});
       } else {
         // Pausing again during a count-in or just before the queued first
         // downbeat must not rewind the music a second time.
         this.resumePhase=this.active.resumeAnchor ?? this.resumePhase
-          ?? previousEvenBarPhase(this.selection,this.active.beat);
+          ?? previousOddBarPhase(this.selection,this.active.beat);
       }
     }
     this.lastClock=null; this.silence();

@@ -1,5 +1,5 @@
-import {BackingAudio,mod} from '../js/backing_audio.js?v=16';
-import {makeLoopBuffer,beatLabel} from '../js/backing_range.js?v=10';
+import {BackingAudio,mod} from '../js/backing_audio.js?v=17';
+import {makeLoopBuffer,beatLabel} from '../js/backing_range.js?v=11';
 
 const sampleRate=16000,nativeBpm=120,beatSec=60/nativeBpm,initialAt=.1;
 const level=beat=>.08+.007*beat;
@@ -12,7 +12,7 @@ function quiet(data,from,to){
   for(let i=Math.ceil(from*sampleRate);i<Math.floor(to*sampleRate);i++)
     if(Math.abs(data[i])>1e-6)throw Error('Unexpected audio during count-in at '+(i/sampleRate).toFixed(3)+'s');
 }
-async function runCase({name,range,phase,expected,firstBeat=0,wraps=0,crossfade=false,secondPause=false,practiceBpm=nativeBpm, countIn=true}){
+async function runCase({name,range,phase,expected,firstBeat=0,wraps=0,crossfade=false,secondPause=false,exerciseSelection=false,practiceBpm=nativeBpm, countIn=true}){
   const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
   assert(Offline,'OfflineAudioContext is unavailable');
   const duration=(range.end-range.start)*beatSec;
@@ -52,6 +52,12 @@ async function runCase({name,range,phase,expected,firstBeat=0,wraps=0,crossfade=
     near(diagnostics.at(-1).fromBeat,actualPausedBeat,.000001,'Measured source position');
     near(range.start+audio.resumePhase,expected,.000001,'Requested resume downbeat');
     near(diagnostics.at(-1).toBeat,expected,.000001,'Displayed diagnostic downbeat');
+    if(exerciseSelection){
+      // A paused exercise change uses the same pause operation instead of
+      // resetting the backing transport; selecting again must not rewind.
+      audio.pause();audio.pause();
+      near(range.start+audio.resumePhase,expected,.000001,'Anchor preserved across exercise selections');
+    }
     audio.waitForCountIn();
     begin=firstPause+countInDuration+.08;
     audio.sync(ctx,begin,0,practiceBpm);
@@ -85,15 +91,17 @@ async function runCase({name,range,phase,expected,firstBeat=0,wraps=0,crossfade=
 }
 
 const cases=[
-  {name:'Full track – previous even bar',range:{start:0,end:80},phase:29.2,expected:20},
-  {name:'Full track – paused in an odd bar',range:{start:0,end:80},phase:34.4,expected:28},
-  {name:'Partial-bar selection and shifted grid',range:{start:29.5,end:50},phase:12,expected:36,firstBeat:-.125},
-  {name:'Short loop – current even bar fallback',range:{start:32,end:56},phase:7,expected:36},
-  {name:'Whole-track loop after an odd beat count',range:{start:0,end:33},phase:10.5,wraps:1,expected:4},
-  {name:'Future crossfade across a bar boundary',range:{start:0,end:80},phase:31.9,expected:20,crossfade:true,practiceBpm:150},
-  {name:'Pause again before the resumed source begins',range:{start:0,end:80},phase:29.2,expected:20,secondPause:true},
-  {name:'Resume without count-in',range:{start:0,end:80},phase:29.2,expected:20,countIn:false},
-  {name:'No earlier even bar available',range:{start:0,end:20},phase:2,expected:0}
+  {name:'Full track – previous odd bar',range:{start:0,end:80},phase:29.2,expected:24},
+  {name:'Full track – paused in an odd bar',range:{start:0,end:80},phase:34.4,expected:24},
+  {name:'Partial-bar selection and shifted grid',range:{start:29.5,end:50},phase:12,expected:32,firstBeat:-.125},
+  {name:'Short loop – previous odd bar',range:{start:32,end:56},phase:7,expected:32},
+  {name:'Whole-track loop after an odd beat count',range:{start:0,end:33},phase:10.5,wraps:1,expected:0},
+  {name:'Future crossfade across a bar boundary',range:{start:0,end:80},phase:31.9,expected:24,crossfade:true,practiceBpm:150},
+  {name:'Pause again before the resumed source begins',range:{start:0,end:80},phase:29.2,expected:24,secondPause:true},
+  {name:'Switch exercises while paused',range:{start:0,end:80},phase:34.4,expected:24,exerciseSelection:true},
+  {name:'Resume without count-in',range:{start:0,end:80},phase:29.2,expected:24,countIn:false},
+  {name:'Current odd-bar fallback inside shorter loop',range:{start:28,end:50},phase:5,expected:32},
+  {name:'No earlier odd bar available',range:{start:0,end:20},phase:2,expected:0}
 ];
 let passed=0;
 for(const test of cases){
