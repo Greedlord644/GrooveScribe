@@ -1,17 +1,22 @@
 // The two exercise pages have independent song records. The key is the
 // imported track ID, so a rename or group change does not lose progress.
 export const achievementKey = scope => 'groovescribe.' + scope + 'SongAchievements.v1';
+const hasTime = record => Number.isFinite(record?.bestMs) && record.bestMs > 0;
+export const isSongCleared = record => record?.cleared === true || hasTime(record);
+const completedExercises = record => Array.isArray(record?.completed)
+  ? [...new Set(record.completed.filter(i => Number.isInteger(i) && i >= 0))] : [];
+
 export function readAchievements(storage, scope) {
   try {
     const data = JSON.parse(storage.getItem(achievementKey(scope)) || '{}');
-    const entries = Object.entries(data).filter(([,r]) => r && Number.isFinite(r.bestMs) && r.bestMs > 0);
+    const entries = Object.entries(data).filter(([,r]) => isSongCleared(r) || completedExercises(r).length > 0);
     return Object.assign(Object.create(null), Object.fromEntries(entries));
   } catch { return Object.create(null); }
 }
 export function saveAchievement(records, round) {
   const prior = records[round.songId];
   const elapsedMs = Math.max(1000, Math.round(round.elapsedMs / 1000) * 1000);
-  const improved = !prior || elapsedMs < prior.bestMs;
+  const improved = !hasTime(prior) || elapsedMs < prior.bestMs;
   const newPerfect = round.perfect && !prior?.perfect;
   if (!improved && !newPerfect) return null;
   records[round.songId] = {
@@ -19,7 +24,24 @@ export function saveAchievement(records, round) {
     perfect: !!(prior?.perfect || round.perfect),
     ...(round.perfect || prior?.perfect ? {perfectMs: Math.min(prior?.perfectMs || Infinity, round.perfect ? elapsedMs : Infinity)} : {})
   };
-  return !prior ? 'Song cleared!' : improved ? 'New time record!' : 'Perfect time!';
+  return !isSongCleared(prior) ? 'Song cleared!' : improved ? 'New time record!' : 'Perfect time!';
+}
+// Each exercise can be earned in any order, in either transport mode and
+// across reloads. Progress is explicit until all exercises are completed.
+// A clear earned this way does not invent a full-round time or a perfect run.
+export function saveExerciseCompletion(records, {songId, exercise}, exerciseCount) {
+  if (!songId || !Number.isInteger(exercise) || exercise < 0 || exercise >= exerciseCount) return null;
+  const prior = records[songId];
+  if (isSongCleared(prior)) return null;
+  const completed = completedExercises(prior).filter(i => i < exerciseCount);
+  if (completed.includes(exercise)) return null;
+  completed.push(exercise);
+  if (completed.length === exerciseCount) {
+    records[songId] = {cleared: true, perfect: false};
+    return 'Song cleared!';
+  }
+  records[songId] = {completed: completed.sort((a,b) => a-b), perfect: false};
+  return 'progress';
 }
 // One-time migration for the owner's previously completed Akcenty run.
 // Only a browser that already has an owner cloud backup can receive the
@@ -33,8 +55,8 @@ export function seedOwnerAchievement(storage, scope, tracks, records) {
     if (!owner.base || !owner.last) return false;
     const track = tracks.find(t => t.name.toLowerCase().replace(/[…]/g, ' ').replace(/[.]/g, ' ').replace(/[–—]/g,'-').replace(/\s+/g,' ').trim() === 'britney spears - baby one more time');
     if (!track) return false;
-    // Do not overwrite any existing record, even on restore.
-    if (!records[track.id]) records[track.id] = {bestMs: 1331000, perfect: false};
+    // Do not overwrite an existing time, even on restore.
+    if (!hasTime(records[track.id])) records[track.id] = {bestMs: 1331000, perfect: false};
     storage.setItem(achievementKey(scope), JSON.stringify(records));
     storage.setItem(marker, 'true');
     return true;
@@ -95,6 +117,41 @@ export class SongRoundTracker {
       perfect: this.attempt.perfect};
     this.reset();
     this.onComplete(round);
+    return true;
+  }
+}
+
+// A separate tracker credits exactly one complete exercise, independent of
+// the contiguous round tracker. A change of song, skip or pause discards
+// only the unfinished exercise; previously saved completions remain intact.
+export class SongExerciseTracker {
+  constructor({exerciseCount, repetitions, notes, onComplete = () => {}}) {
+    this.exerciseCount = exerciseCount;
+    this.block = repetitions * notes;
+    this.notes = notes;
+    this.onComplete = onComplete;
+    this.reset();
+  }
+  reset() { this.attempt = null; this.pending = null; }
+  observe({cursor, songId, audioAt, audioEnd}) {
+    if (cursor.countIn > 0) return;
+    this.flush(audioAt);
+    const {exercise, repetition, note} = cursor;
+    if (!songId || exercise < 0 || exercise >= this.exerciseCount) { this.reset(); return; }
+    const index = (repetition - 1) * this.notes + note;
+    if (this.attempt && (songId !== this.attempt.songId || exercise !== this.attempt.exercise || index !== this.attempt.next)) this.reset();
+    if (!this.attempt) {
+      if (index !== 0) return;
+      this.attempt = {songId, exercise, next: 0};
+    }
+    this.attempt.next++;
+    if (this.attempt.next === this.block) this.pending = {audioEnd};
+  }
+  flush(audioNow) {
+    if (!this.pending || audioNow < this.pending.audioEnd - 1e-8) return false;
+    const {songId, exercise} = this.attempt;
+    this.reset();
+    this.onComplete({songId, exercise});
     return true;
   }
 }

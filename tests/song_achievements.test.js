@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {SongRoundTracker,saveAchievement,seedOwnerAchievement,readAchievements,achievementKey} from '../js/song_achievements.js';
+import {SongRoundTracker,SongExerciseTracker,saveAchievement,saveExerciseCompletion,isSongCleared,seedOwnerAchievement,readAchievements,achievementKey} from '../js/song_achievements.js';
 import {EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, advanceCursor, startCursor} from '../js/stick_control_data.js';
 import {ACCENT_EXERCISES} from '../js/akcenty_data.js';
 import {trackPickerLabel} from '../js/backing_track_picker.js';
@@ -131,5 +131,106 @@ describe('Song achievement records',()=>{
     expect(readAchievements(storage,'akcenty')['local-song']).toEqual(records['local-song']);
     expect(seedOwnerAchievement(storage,'akcenty',tracks,records)).toBe(false);
     expect(JSON.parse(localValues(storage)[achievementKey('akcenty')])['local-song'].bestMs).toBe(1331000);
+  });
+});
+
+describe('Independent exercise completions',()=>{
+  function exerciseSetup(exerciseCount=3) {
+    const rounds=[],finished=[];
+    const round=new SongRoundTracker({exerciseCount,repetitions:2,notes:2,onComplete:r=>rounds.push(r)});
+    const exercise=new SongExerciseTracker({exerciseCount,repetitions:2,notes:2,onComplete:e=>finished.push(e)});
+    const note=(ex,i,t,options={})=>{
+      const event={
+        cursor:{exercise:ex,repetition:Math.floor(i/2)+1,note:i%2,countIn:0},
+        songId:'track',mode:'loop',audioAt:t,audioEnd:t+1,...options
+      };
+      round.observe(event);exercise.observe(event);
+    };
+    const flush=t=>{round.flush(t);exercise.flush(t);};
+    return {round,exercise,note,flush,rounds,finished};
+  }
+  it('awards a full exercise in Loop Selected, but not a time record',()=>{
+    const s=exerciseSetup();
+    for(let i=0;i<4;i++)s.note(2,i,i);
+    s.flush(3.9);expect(s.finished).toHaveLength(0);
+    s.flush(4);expect(s.finished).toEqual([{songId:'track',exercise:2}]);expect(s.rounds).toHaveLength(0);
+    for(let i=0;i<4;i++)s.note(2,i,i+4);
+    s.flush(8);expect(s.finished).toHaveLength(2);expect(s.rounds).toHaveLength(0);
+  });
+  it('does not count partial attempts, missed notes, music changes or stopping before the last note finishes',()=>{
+    const s=exerciseSetup();
+    for(let i=0;i<3;i++)s.note(1,i,i);
+    s.exercise.reset();s.note(1,3,3);s.flush(4);expect(s.finished).toHaveLength(0);
+    for(let i=0;i<4;i++)s.note(1,i,4+i,{songId:i===2?'other':'track'});
+    s.flush(8);expect(s.finished).toHaveLength(0);
+    for(let i=0;i<4;i++)s.note(1,i,8+i);
+    s.flush(11.9);s.exercise.reset();s.flush(12);expect(s.finished).toHaveLength(0);
+    for(let i=0;i<4;i++)s.note(1,i,12+i);
+    s.flush(16);expect(s.finished).toEqual([{songId:'track',exercise:1}]);
+  });
+  it('counts unique completed exercises out of order across reloads; duplicates do not inflate coverage',()=>{
+    for(const [scope,count] of [['akcenty',12],['stick',24]]){
+      const storage=fakeStorage();
+      let records=readAchievements(storage,scope);
+      const award=i=>saveExerciseCompletion(records,{songId:'same',exercise:i},count);
+      expect(award(count-1)).toBe('progress');
+      expect(award(count-1)).toBe(null);
+      expect(isSongCleared(records.same)).toBe(false);
+      for(let i=count-2;i>0;i--)expect(award(i)).toBe('progress');
+      storage.setItem(achievementKey(scope),JSON.stringify(records));
+      records=readAchievements(storage,scope);
+      expect(isSongCleared(records.same)).toBe(false);
+      expect(records.same.completed).toHaveLength(count-1);
+      expect(award(0)).toBe('Song cleared!');
+      expect(isSongCleared(records.same)).toBe(true);
+      expect(records.same.bestMs).toBeUndefined();
+      expect(records.same.perfect).toBe(false);
+      expect(award(0)).toBe(null);
+      storage.setItem(achievementKey(scope),JSON.stringify(records));
+      expect(isSongCleared(readAchievements(storage,scope).same)).toBe(true);
+      expect(readAchievements(storage,scope==='stick'?'akcenty':'stick').same).toBeUndefined();
+    }
+  });
+  it('keeps progress separate for two songs; later records require a full round',()=>{
+    const records=Object.create(null);
+    expect(saveExerciseCompletion(records,{songId:'one',exercise:0},2)).toBe('progress');
+    expect(saveExerciseCompletion(records,{songId:'two',exercise:1},2)).toBe('progress');
+    expect(isSongCleared(records.one)).toBe(false);
+    expect(isSongCleared(records.two)).toBe(false);
+    expect(saveExerciseCompletion(records,{songId:'one',exercise:1},2)).toBe('Song cleared!');
+    expect(records.one.bestMs).toBeUndefined();
+    expect(saveAchievement(records,{songId:'one',elapsedMs:8000,perfect:true})).toBe('New time record!');
+    expect(records.one).toEqual({bestMs:8000,perfect:true,perfectMs:8000});
+    expect(isSongCleared(records.two)).toBe(false);
+  });
+  it('a continuous round with partial progress earns only one clear notification and records its time',()=>{
+    const notifications=[],records=Object.create(null);
+    saveExerciseCompletion(records,{songId:'track',exercise:0},2);
+    const round=new SongRoundTracker({exerciseCount:2,repetitions:2,notes:2,onComplete:r=>notifications.push(saveAchievement(records,r))});
+    const exercise=new SongExerciseTracker({exerciseCount:2,repetitions:2,notes:2,onComplete:e=>{
+      const result=saveExerciseCompletion(records,e,2);
+      if(result==='Song cleared!') notifications.push(result);
+    }});
+    for(let i=0;i<8;i++){
+      const event={cursor:{exercise:Math.floor(i/4),repetition:Math.floor(i%4/2)+1,note:i%2,countIn:0},songId:'track',mode:'all',audioAt:i,audioEnd:i+1};
+      round.observe(event);exercise.observe(event);
+    }
+    round.flush(8);exercise.flush(8);
+    expect(notifications).toEqual(['Song cleared!']);
+    expect(records.track).toEqual({bestMs:8000,perfect:true,perfectMs:8000});
+  });
+  it('starting standard playback halfway through earns individual progress, but no full round time',()=>{
+    const s=exerciseSetup();
+    for(let ex=1;ex<3;ex++)for(let i=0;i<4;i++)s.note(ex,i,ex*4+i,{mode:'all'});
+    s.flush(12);
+    expect(s.rounds).toHaveLength(0);
+    expect(s.finished).toEqual([{songId:'track',exercise:1},{songId:'track',exercise:2}]);
+  });
+  it('existing time records remain cleared and are never overwritten by a standalone exercise',()=>{
+    const storage=fakeStorage({[achievementKey('akcenty')]:JSON.stringify({old:{bestMs:1331000,perfect:false}})});
+    const records=readAchievements(storage,'akcenty');
+    expect(isSongCleared(records.old)).toBe(true);
+    expect(saveExerciseCompletion(records,{songId:'old',exercise:5},12)).toBe(null);
+    expect(records.old).toEqual({bestMs:1331000,perfect:false});
   });
 });

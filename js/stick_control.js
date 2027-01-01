@@ -1,5 +1,5 @@
 import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
-import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, SongRoundTracker } from './song_achievements.js?v=2';
+import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, isSongCleared, saveExerciseCompletion, SongExerciseTracker, SongRoundTracker } from './song_achievements.js?v=3';
 import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
@@ -92,13 +92,32 @@ const songRound = new SongRoundTracker({
     notifyAchievement(message, round.perfect);
   }
 });
+const songExercise = new SongExerciseTracker({
+  exerciseCount, repetitions: REPETITIONS, notes: NOTES_PER_EXERCISE,
+  onComplete(exercise) {
+    const message = saveExerciseCompletion(achievements, exercise, exerciseCount);
+    if (!message) return;
+    write(achievementKey(scope), JSON.stringify(achievements));
+    if (message === 'Song cleared!') {
+      backing.refreshAchievements();
+      notifyAchievement(message, false);
+    }
+  }
+});
 const volumeButton = createVolumeButton('sc-volume');
 document.querySelector('.sc-tempo').before(volumeButton);
 const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, setPracticeTempo: bpm => updateTempo(bpm), scope,
   pausePractice: () => { if (running || starting) pause(); },
-  getTrackAchievement: id => achievements[id],
+  getTrackAchievement: id => isSongCleared(achievements[id]) ? achievements[id] : null,
   onTracksRecovered: tracks => seedOwnerAchievement(localStorage, scope, tracks, achievements),
-  onMusicChanged: () => songRound.reset() });
+  onMusicChanged: () => { songRound.reset(); songExercise.reset(); } });
+// Keep other open tabs on the same exercise page in sync with saved progress.
+window.addEventListener('storage', event => {
+  if (event.key !== achievementKey(scope)) return;
+  for (const id of Object.keys(achievements)) delete achievements[id];
+  Object.assign(achievements, readAchievements(localStorage, scope));
+  backing.refreshAchievements();
+});
 let backingBeat = 0;
 
 let generation = 0;
@@ -376,13 +395,18 @@ function displayDue() {
     records.flush(due.at);
     records.observe(due.cursor, due.bpm, due.endAt);
     const songId = backing.controller.enabled && backing.controller.active && backing.controller.track?.id === due.songId ? due.songId : null;
-    songRound.observe({cursor: due.cursor, songId, mode, audioAt: due.at, audioEnd: due.endAt});
+    const achievementEvent = {cursor: due.cursor, songId, mode, audioAt: due.at, audioEnd: due.endAt};
+    // Flush the complete round first so a first clear and a first time record
+    // earned on the same note create only one notification.
+    songRound.observe(achievementEvent);
+    songExercise.observe(achievementEvent);
     if (due.soundingNote) totalNotes++;
     if (due.wrap) completeRoundEligible = true;
     if (due.autoTempo !== null) updateTempo(due.autoTempo, false);
   }
   records.flush(now);
   songRound.flush(now);
+  songExercise.flush(now);
   if (due) showCursor(due.cursor, true);
 }
 function tick() {
@@ -402,6 +426,7 @@ function cancelPlayback(resumeMusic=false) {
   running = false;
   wakeLock.setPlaying(false);
   if (!resumeMusic || resumeMusic !== true) songRound.reset();
+  songExercise.reset();
   scheduledTempo = tempo;
   lastScheduledCursor = null;
   syncFocusMode();
@@ -440,7 +465,9 @@ function pause() {
   // Use the actually displayed exercise, not a future note in the look-ahead
   // queue: a mistake on the last stroke still retries the same exercise.
   const exercise = currentExercise < 0 ? chosen : currentExercise;
-  songRound.pause(exercise, clock());
+  const pauseAt = clock();
+  songRound.pause(exercise, pauseAt);
+  songExercise.flush(pauseAt);
   cancelPlayback(true);
   scheduled = [];
   nextCursor = resumeCursor({exercise, repetition: 1, note: 0, countIn: 0}, false);
