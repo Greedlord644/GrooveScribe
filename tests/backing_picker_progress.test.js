@@ -26,6 +26,9 @@ function withPicker(fn,filterSettings={}) {
   globalThis.document={createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text})};
   try{
     const root=new Element('root'), trigger=new Element('button'), panel=new Element('div'), label=new Element('span');
+    const dialog=new Element('dialog');
+    root.closest=selector=>selector==='dialog'?dialog:null;
+    panel.hidden=true;root.append(trigger,panel);dialog.append(root);
     const chosen=[],filterChanges=[];
     const achievements={
       a:{completed:[0,2,4]},
@@ -45,7 +48,7 @@ function withPicker(fn,filterSettings={}) {
     const filter=key=>panel.findAll(el=>el.dataset?.songFilter===key)[0];
     const change=(key,checked)=>{const input=filter(key);input.checked=checked;input.dispatchEvent(new Event('change'));};
     const details=()=>panel.findAll(el=>el.tag==='details');
-    fn({picker,root,trigger,panel,label,choice,filter,change,details,chosen,filterChanges,achievements,tracks});
+    fn({picker,root,trigger,panel,label,choice,filter,change,details,chosen,filterChanges,achievements,tracks,dialog});
   }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}
 }
 describe('Song progress presentation',()=>{
@@ -157,4 +160,23 @@ describe('Song progress presentation',()=>{
       expect(choice('c').hidden).toBe(false);
     },null);
   });
+});
+
+describe('Picker dismissal and checkbox click targets',()=>{
+  it('does not reflow the dialog before an outside pointer click is delivered',()=>withPicker(({root,trigger,panel,dialog})=>{
+    const focusout=new Event('focusout');
+    Object.defineProperty(focusout,'relatedTarget',{value:dialog});
+    expect(panel.hidden).toBe(false);
+    dialog.dispatchEvent(new Event('pointerdown'));
+    root.dispatchEvent(focusout);
+    expect(panel.hidden).toBe(false);
+    dialog.dispatchEvent(new Event('pointerup'));
+    expect(panel.hidden).toBe(false);
+    dialog.dispatchEvent(new Event('click'));
+    expect(panel.hidden).toBe(true);
+    trigger.dispatchEvent(new Event('click'));
+    expect(panel.hidden).toBe(false);
+    root.dispatchEvent(focusout);
+    expect(panel.hidden).toBe(true);
+  }));
 });

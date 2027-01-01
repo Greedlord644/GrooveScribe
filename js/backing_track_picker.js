@@ -139,13 +139,22 @@ export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievem
   root.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!panel.hidden){e.preventDefault();e.stopPropagation();close(true);}
   });
+  // Wait until an outside click is delivered. Closing on pointer-down or
+  // its focusout can resize/recenter the modal and move the clicked label
+  // or button away from the mouse before pointer-up.
+  const dialog=root.closest('dialog');
+  let pointerPressed=false;
+  dialog?.addEventListener('pointerdown',()=>{pointerPressed=true;},true);
+  dialog?.addEventListener('pointerup',()=>{pointerPressed=false;},true);
+  dialog?.addEventListener('pointercancel',()=>{pointerPressed=false;},true);
   root.addEventListener('focusout',e=>{
-    if(e.relatedTarget&&!root.contains(e.relatedTarget))close();
+    if(!pointerPressed&&e.relatedTarget&&!root.contains(e.relatedTarget))close();
   });
-  root.closest('dialog')?.addEventListener('pointerdown',e=>{
+  dialog?.addEventListener('click',e=>{
+    pointerPressed=false;
     if(!root.contains(e.target))close();
   });
-  root.closest('dialog')?.addEventListener('close',()=>close());
+  dialog?.addEventListener('close',()=>{pointerPressed=false;close();});
   return {
     render,updateSelection,close,
     setDisabled(value){disabled=!!value;trigger.disabled=disabled;if(disabled)close();}

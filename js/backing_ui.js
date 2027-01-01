@@ -1,4 +1,4 @@
-import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=5';
+import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=6';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=16';
