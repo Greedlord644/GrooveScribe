@@ -10,6 +10,11 @@ import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';
 
 const GROUPS_KEY='groovescribe.backingTrackGroups.v1';
 const NEW_IMPORT_GROUP='__new__';
+// Each fresh import defaults to Random; preserve explicit choices in the same draft.
+export function importGroupSelection(groups,selected,touched=false) {
+  if(touched&&(selected===''||selected===NEW_IMPORT_GROUP||groups.some(g=>g.id===selected)))return selected;
+  return groups.find(g=>g.name.trim().toLocaleLowerCase()==='random')?.id||'';
+}
 // Resolve the choice before decoding, but only persist membership after a successful track save.
 export function resolveImportGroup(groups, selected, newName='') {
   if(!selected)return null;
@@ -205,7 +210,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   let prepareTimer = null;
   let recoveredTracks = false;
   let importDraft=null, pendingImportGroup=null, importing=false, applying=false, importDetector=null;
-  let mixerReady=false;
+  let mixerReady=false, importGroupTouched=false;
   function applyTrackVolume(){
     controller.setVolume('music',selectedMusicVolume(settings));
     if(mixerReady)syncVolume('music');
@@ -253,7 +258,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
         groupError=!saveGroups(next);
       }catch{groupError=true;}
     }
-    importDraft=null;pendingImportGroup=null;stopImportDetection();form.reset();form.hidden=true;$('backing-tempo-status').textContent='';renderImportGroups();importBusy(false);
+    importDraft=null;pendingImportGroup=null;stopImportDetection();form.reset();importGroupTouched=false;form.hidden=true;$('backing-tempo-status').textContent='';renderImportGroups();importBusy(false);
     applySelectedTrackTempo(controller.track,setPracticeTempo);
     report(groupError?'Track saved, but could not add it to the group. Use Groups to add it.':'Saved in My Backing Tracks.',groupError);
   }
@@ -486,10 +491,10 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     picker.replaceChildren(new Option('No group',''));
     for(const group of groups)picker.add(new Option(group.name,group.id));
     picker.add(new Option('+ New group',NEW_IMPORT_GROUP));
-    picker.value=[...picker.options].some(o=>o.value===selected)?selected:'';
+    picker.value=importGroupSelection(groups,selected,importGroupTouched);
     syncImportGroupName();
   }
-  $('backing-import-group').addEventListener('change',syncImportGroupName);
+  $('backing-import-group').addEventListener('change',()=>{importGroupTouched=true;syncImportGroupName();});
   $('backing-import-toggle').addEventListener('click', () => {
     form.hidden = !form.hidden;
     if(!form.hidden)renderImportGroups();

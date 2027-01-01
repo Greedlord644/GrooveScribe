@@ -293,7 +293,7 @@ describe('preview from cursor',()=>{
   });
 });
 
-import { normalizeTrackGroups,trackGroupsForPicker,resolveImportGroup,assignImportedTrackGroup } from '../js/backing_ui.js';
+import { normalizeTrackGroups,trackGroupsForPicker,resolveImportGroup,assignImportedTrackGroup,importGroupSelection } from '../js/backing_ui.js';
 import { beatGridLayout, snapCursorTime } from '../js/backing_loop_editor.js';
 describe('waveform zoom grid',()=>{
   it('shows every quarter note at 16× or higher, even on very long tracks',()=>{
@@ -615,5 +615,22 @@ describe('resume at previous even-numbered source bar',()=>{
     expect(previousEvenBarPhase(range,17)).toBe(12); // 13.2 -> 12.1
     expect(previousEvenBarPhase({start:29.5,end:50},12)).toBe(6.5); // 11.2+ -> 10.1
     expect(previousEvenBarPhase({start:33,end:34},.5)).toBe(0);
+  });
+});
+
+describe('default backing track import group',()=>{
+  const groups=[{id:'band',name:'Kapela',members:[]},{id:'r',name:'Random',members:[]}];
+  it('preselects Random for every new import without creating duplicate groups',()=>{
+    expect(importGroupSelection(groups,'')).toBe('r');
+    expect(importGroupSelection(groups,'band',false)).toBe('r');
+    expect(importGroupSelection([{id:'r',name:'random'}],'')).toBe('r');
+    expect(importGroupSelection([groups[0]],'')).toBe('');
+    expect(groups.length).toBe(2);
+  });
+  it('preserves explicit choices, including no group and a new group, during the current import',()=>{
+    expect(importGroupSelection(groups,'band',true)).toBe('band');
+    expect(importGroupSelection(groups,'',true)).toBe('');
+    expect(importGroupSelection(groups,'__new__',true)).toBe('__new__');
+    expect(importGroupSelection(groups,'removed',true)).toBe('r');
   });
 });
