@@ -170,19 +170,22 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     </form>
     <p class="backing-status" role="status" id="backing-status"></p>
     <p class="backing-help backing-resume-info" id="backing-resume-info" hidden></p>
-    <div class="backing-loop-row" id="backing-loop-row" hidden>
-      <span id="backing-loop-summary"></span><button type="button" id="backing-edit-loop" disabled>Edit loop</button>
-    </div>
-    <div class="backing-preset-row" id="backing-preset-row" hidden>
-      <label>Saved loops <select id="backing-presets" aria-label="Saved loops"></select></label>
-      <button type="button" id="backing-delete-preset" disabled title="Delete selected saved loop">Delete loop</button>
-    </div>
-    <div class="backing-mixer">
-      ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
-      ${rhythmMixer}
-      <button type="button" class="backing-reset-all">Reset volumes</button>
-    </div>
-    <p class="backing-help">Selecting a track sets its original BPM. You can change the practice tempo afterwards. Music starts after count-in, and stops with playback.</p>
+    <details class="backing-more-options" id="backing-more-options">
+      <summary>More options</summary>
+      <div class="backing-loop-row" id="backing-loop-row" hidden>
+        <span id="backing-loop-summary"></span><button type="button" id="backing-edit-loop" disabled>Edit loop</button>
+      </div>
+      <div class="backing-preset-row" id="backing-preset-row" hidden>
+        <label>Saved loops <select id="backing-presets" aria-label="Saved loops"></select></label>
+        <button type="button" id="backing-delete-preset" disabled title="Delete selected saved loop">Delete loop</button>
+      </div>
+      <div class="backing-mixer">
+        ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
+        ${rhythmMixer}
+        <button type="button" class="backing-reset-all">Reset volumes</button>
+      </div>
+      <p class="backing-help">Selecting a track sets its original BPM. You can change the practice tempo afterwards. Music starts after count-in, and stops with playback.</p>
+    </details>
 
     <div class="backing-actions backing-bottom-actions"><button type="button" class="backing-done">Done</button></div>`;
   const volumeDialog = document.createElement('dialog');
@@ -428,6 +431,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   });
   button.addEventListener('click', () => {
     groups=readGroups();renderTracks();renderImportGroups();
+    // Start every Music dialog visit with the song picker, not the mixer.
+    $('backing-more-options').open = false;
     dialog.showModal();
     if ((!controller.buffer || loadedId !== settings.track) && !loading) void recovered.then(() => loadSelected());
   });
