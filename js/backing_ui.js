@@ -1,9 +1,9 @@
-import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=4';
+import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=5';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
-import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=15';
-import { createLoopEditor } from './backing_loop_editor.js?v=15';
-import { describeRange, durationLabel, migrateRange } from './backing_range.js?v=10';
+import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=16';
+import { createLoopEditor } from './backing_loop_editor.js?v=16';
+import { describeRange, durationLabel, migrateRange, beatLabel } from './backing_range.js?v=10';
 import { readBackingLinks, linkBacking, removeBackingLinks, updateBackingLinkNames } from './backing_links.js?v=1';
 
 import { addToGroup, removeFromGroup } from './personal_groove_data.js?v=2';
@@ -169,6 +169,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       <p id="backing-import-error" class="backing-status" data-error="true" role="status"></p><div class="backing-actions"><button type="submit" id="backing-edit-import">Edit before saving</button><button type="submit" id="backing-save">Save track</button></div>
     </form>
     <p class="backing-status" role="status" id="backing-status"></p>
+    <p class="backing-help backing-resume-info" id="backing-resume-info" hidden></p>
     <div class="backing-loop-row" id="backing-loop-row" hidden>
       <span id="backing-loop-summary"></span><button type="button" id="backing-edit-loop" disabled>Edit loop</button>
     </div>
@@ -206,6 +207,11 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   const controller = new BackingAudio({
     context: () => globalThis.MIDI?.Player?.ctx,
     status: (text, error = false) => { status.textContent = text; status.dataset.error = String(error); },
+    onResumePosition: position => {
+      const info=$('backing-resume-info');
+      info.hidden=!position;
+      info.textContent=position ? 'Last pause: '+beatLabel(position.fromBeat)+' · Resume from: '+beatLabel(position.toBeat) : '';
+    },
     volumes: settings.volumes
   });
   const report = controller.report;

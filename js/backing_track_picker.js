@@ -2,8 +2,11 @@ import { isSongCleared } from './song_achievements.js?v=4';
 
 // The picker is presentation-only: opening a group or changing a song filter
 // must never select, start, stop, or alter the tempo of any audio.
+export function isSongInProgress(achievement) {
+  return !isSongCleared(achievement) && achievement?.completedCount > 0 && achievement.completedCount < achievement.total;
+}
 function progressLabel(achievement) {
-  return !isSongCleared(achievement) && achievement?.completedCount > 0 && achievement.completedCount < achievement.total
+  return isSongInProgress(achievement)
     ? ' (' + achievement.completedCount + '/' + achievement.total + ')' : '';
 }
 function trackDetail(track, achievement) {
@@ -28,11 +31,12 @@ export function initialExpandedSection(sections,id) {
   return sections.findIndex(([,members])=>members.some(t=>t.id===id));
 }
 export function normalizeSongFilters(filters) {
-  return {hideCompleted: filters?.hideCompleted === true, hidePerfect: filters?.hidePerfect === true};
+  return {hideCompleted: filters?.hideCompleted === true, hidePerfect: filters?.hidePerfect === true, showInProgress: filters?.showInProgress === true};
 }
 export function trackMatchesSongFilters(achievement, filters) {
   return !(filters?.hideCompleted && isSongCleared(achievement)) &&
-    !(filters?.hidePerfect && achievement?.perfect === true);
+    !(filters?.hidePerfect && achievement?.perfect === true) &&
+    (!filters?.showInProgress || isSongInProgress(achievement));
 }
 export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievement=()=>null,songFilters=null,onFiltersChanged=()=>{}}) {
   let sections=[],groups=[],selected='',emptyLabel='Loading tracks…';
@@ -83,7 +87,7 @@ export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievem
     if(hasFilters){
       const controls=document.createElement('div');controls.className='backing-picker-filters';
       controls.setAttribute('role','group');controls.setAttribute('aria-label','Song filters');
-      for(const [key,text] of [['hideCompleted','Hide completed songs'],['hidePerfect','Hide songs with perfect time']]){
+      for(const [key,text] of [['hideCompleted','Hide completed songs'],['hidePerfect','Hide songs with perfect time'],['showInProgress','Show songs in progress']]){
         const row=document.createElement('label');
         const input=document.createElement('input');input.type='checkbox';input.checked=filters[key];
         input.dataset.songFilter=key;
@@ -125,7 +129,7 @@ export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievem
       emptyMessage.textContent='No songs match these filters.';emptyMessage.hidden=true;
       panel.append(emptyMessage);
     }
-    updateSelection(id,hasFilters&&(filters.hideCompleted||filters.hidePerfect));
+    updateSelection(id,hasFilters&&(filters.hideCompleted||filters.hidePerfect||filters.showInProgress));
   }
   trigger.addEventListener('click',()=>{
     if(disabled)return;

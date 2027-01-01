@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {createTrackPicker, normalizeSongFilters, trackMatchesSongFilters, trackPickerLabel} from '../js/backing_track_picker.js';
+import {createTrackPicker, normalizeSongFilters, trackMatchesSongFilters, trackPickerLabel,isSongInProgress} from '../js/backing_track_picker.js';
 import {completedExerciseIndices,songAchievementProgress} from '../js/song_achievements.js';
 
 // Small DOM contract test: the picker uses only ordinary element methods and
@@ -72,7 +72,10 @@ describe('Song progress presentation',()=>{
     expect([partial,cleared,perfect,null].map(r=>trackMatchesSongFilters(r,filters))).toEqual([true,true,false,true]);
     expect([partial,cleared,perfect,null].map(r=>trackMatchesSongFilters(r,{hideCompleted:true}))).toEqual([true,false,false,true]);
     expect([partial,cleared,perfect,null].map(r=>trackMatchesSongFilters(r,{hideCompleted:true,hidePerfect:true}))).toEqual([true,false,false,true]);
-    expect(normalizeSongFilters({hideCompleted:'true',hidePerfect:1})).toEqual({hideCompleted:false,hidePerfect:false});
+    expect(normalizeSongFilters({hideCompleted:'true',hidePerfect:1})).toEqual({hideCompleted:false,hidePerfect:false,showInProgress:false});
+    expect([partial,cleared,perfect,null].map(r=>trackMatchesSongFilters(r,{showInProgress:true}))).toEqual([true,false,false,false]);
+    expect([partial,cleared,perfect,null].map(r=>trackMatchesSongFilters(r,{showInProgress:true,hideCompleted:true,hidePerfect:true}))).toEqual([true,false,false,false]);
+    expect(isSongInProgress({completedCount:12,total:12,cleared:true})).toBe(false);
   });
   it('updates colored rows and distinct progress spans as an exercise is completed',()=>withPicker(({picker,choice,label,trigger,achievements})=>{
     expect(choice('a').textContent).toBe('Partial · 140 BPM (3/12)');
@@ -104,7 +107,7 @@ describe('Song progress presentation',()=>{
     expect(label.textContent).toBe('Cleared · 130 BPM');
     expect(choice('b').attributes['aria-current']).toBe('true');
     expect(chosen).toEqual([]);
-    expect(filterChanges).toEqual([{hideCompleted:false,hidePerfect:true},{hideCompleted:true,hidePerfect:true}]);
+    expect(filterChanges).toEqual([{hideCompleted:false,hidePerfect:true,showInProgress:false},{hideCompleted:true,hidePerfect:true,showInProgress:false}]);
     choice('b').dispatchEvent(new Event('click'));expect(chosen).toEqual([]);
     choice('a').dispatchEvent(new Event('click'));expect(chosen).toEqual(['a']);
   }));
@@ -122,13 +125,34 @@ describe('Song progress presentation',()=>{
     expect(panel.findAll(el=>el.className==='backing-picker-empty')[0].hidden).toBe(true);
     expect(chosen).toEqual([]);
   }));
+  it('shows only songs in progress, without changing the selected song or other filters',()=>withPicker(({picker,choice,change,filter,chosen,label,achievements,filterChanges,panel})=>{
+    change('showInProgress',true);
+    expect(['a','b','c','d','e'].map(id=>choice(id).hidden)).toEqual([false,true,true,true,true]);
+    expect(label.textContent).toBe('Cleared · 130 BPM');
+    expect(chosen).toEqual([]);
+    expect(filterChanges[0]).toEqual({hideCompleted:false,hidePerfect:false,showInProgress:true});
+    achievements.a={cleared:true};picker.updateSelection('b');
+    expect(panel.findAll(el=>el.className==='backing-picker-empty')[0].hidden).toBe(false);
+    change('showInProgress',false);
+    expect(['a','b','c','d','e'].map(id=>choice(id).hidden)).toEqual([false,false,false,false,false]);
+    expect(filter('hideCompleted').checked).toBe(false);
+    expect(filter('hidePerfect').checked).toBe(false);
+    expect(chosen).toEqual([]);
+  }));
   it('retains the saved filter checkboxes and does not add filters to ordinary grooves',()=>{
     withPicker(({filter,choice})=>{
       expect(filter('hidePerfect').checked).toBe(true);
+      expect(filter('showInProgress').checked).toBe(false);
       expect(choice('c').hidden).toBe(true);
       expect(choice('b').hidden).toBe(false);
     },{hidePerfect:true});
     withPicker(({filter,choice})=>{
+      expect(filter('showInProgress').checked).toBe(true);
+      expect(choice('a').hidden).toBe(false);
+      expect(choice('b').hidden).toBe(true);
+    },{showInProgress:true});
+    withPicker(({filter,choice})=>{
+      expect(filter('showInProgress')).toBeUndefined();
       expect(filter('hidePerfect')).toBeUndefined();
       expect(choice('c').hidden).toBe(false);
     },null);

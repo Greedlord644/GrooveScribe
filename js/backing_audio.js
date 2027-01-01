@@ -61,11 +61,12 @@ export function clampVolume(key, n) { return Math.min(key === 'music' ? MAX_MUSI
 function stopNode(node, at) { try { node.stop(at); } catch { /* already stopped */ } }
 
 export class BackingAudio {
-  constructor({ context, status, volumes, normalize = normalizeMusic }) {
+  constructor({ context, status, volumes, normalize = normalizeMusic, onResumePosition = () => {} }) {
     this.context = context;
     this.report = status;
     this.volumes = volumes;
     this.normalize = normalize;
+    this.onResumePosition = onResumePosition;
     this.resumePhase = null;
     this.phaseOffset = 0;
     this.enabled = false;
@@ -142,6 +143,7 @@ export class BackingAudio {
     this.totalBars = 0;
     this.totalBeats = 0;
     this.resumePhase = null; this.phaseOffset=0;
+    this.onResumePosition(null);
     this.buffer = null;
     this.cache.clear();
     this.failedTempos.clear();
@@ -214,6 +216,7 @@ export class BackingAudio {
     this.worker = null;
     this.silence();
     this.resumePhase=null; this.phaseOffset=0;
+    this.onResumePosition(null);
     Object.assign(track,migrateRange(track),{bars,beats});
     this.track = track;
     this.source=source;
@@ -352,6 +355,8 @@ export class BackingAudio {
       if (audible) {
         const phase=mod(audible.beat+(at-audible.when)*audible.bpm/60,beats);
         this.resumePhase=previousEvenBarPhase(this.selection,phase);
+        this.onResumePosition({fromBeat:this.selection.start+phase, toBeat:this.selection.start+this.resumePhase,
+          atLoopStart:this.resumePhase===0});
       } else {
         // Pausing again during a count-in or just before the queued first
         // downbeat must not rewind the music a second time.
@@ -362,5 +367,5 @@ export class BackingAudio {
     this.lastClock=null; this.silence();
   }
   waitForCountIn() { this.lastClock=null; this.silence(); }
-  stop() { this.resumePhase=null; this.phaseOffset=0; this.lastClock = null; this.silence(); }
+  stop() { this.resumePhase=null; this.phaseOffset=0; this.lastClock = null; this.silence(); this.onResumePosition(null); }
 }
