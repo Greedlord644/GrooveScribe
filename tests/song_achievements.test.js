@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {SongRoundTracker,SongExerciseTracker,saveAchievement,saveExerciseCompletion,isSongCleared,seedOwnerAchievement,readAchievements,achievementKey} from '../js/song_achievements.js';
+import {SongRoundTracker,SongExerciseTracker,saveAchievement,saveExerciseCompletion,exerciseCompletionNotification,isSongCleared,seedOwnerAchievement,readAchievements,achievementKey} from '../js/song_achievements.js';
 import {EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, advanceCursor, startCursor} from '../js/stick_control_data.js';
 import {ACCENT_EXERCISES} from '../js/akcenty_data.js';
 import {trackPickerLabel} from '../js/backing_track_picker.js';
@@ -232,5 +232,60 @@ describe('Independent exercise completions',()=>{
     expect(isSongCleared(records.old)).toBe(true);
     expect(saveExerciseCompletion(records,{songId:'old',exercise:5},12)).toBe(null);
     expect(records.old).toEqual({bestMs:1331000,perfect:false});
+  });
+});
+
+describe('Loop Selected exercise notifications', () => {
+  it('only notifies a first completion for the selected song, including across reloads and modes', () => {
+    for (const [scope, count] of [['akcenty', 12], ['stick', 24]]) {
+      const storage = fakeStorage();
+      let records = readAchievements(storage, scope);
+      const award = (songId, exercise, mode) => exerciseCompletionNotification(
+        saveExerciseCompletion(records, {songId, exercise}, count), mode);
+      expect(award('song', 0, 'all')).toBe(null);
+      expect(award('song', 0, 'loop')).toBe(null);
+      expect(award('song', 1, 'loop')).toEqual({message: 'Exercise complete', detail: null});
+      expect(award('song', 1, 'loop')).toBe(null);
+      storage.setItem(achievementKey(scope), JSON.stringify(records));
+      records = readAchievements(storage, scope);
+      expect(award('song', 1, 'loop')).toBe(null);
+      expect(award(null, 2, 'loop')).toBe(null);
+      expect(award('other-song', 1, 'loop')).toEqual({message: 'Exercise complete', detail: null});
+      for (let ex = 2; ex < count - 1; ex++) expect(award('song', ex, 'all')).toBe(null);
+      expect(award('song', count - 1, 'loop')).toEqual({message: 'Exercise complete', detail: 'Song cleared!'});
+      expect(award('song', count - 1, 'loop')).toBe(null);
+      expect(award('song', 0, 'loop')).toBe(null);
+      for (let ex = 0; ex < count; ex++) {
+        const notification = award('standard-song', ex, 'all');
+        expect(notification).toEqual(ex === count - 1 ? {message: 'Song cleared!', detail: null} : null);
+      }
+    }
+  });
+  it('waits for all twenty repetitions with music and never notifies on repeats', () => {
+    const notifications = [], records = Object.create(null);
+    const tracker = new SongExerciseTracker({
+      exerciseCount: 12, repetitions: REPETITIONS, notes: NOTES_PER_EXERCISE,
+      onComplete: e => {
+        const n = exerciseCompletionNotification(saveExerciseCompletion(records, e, 12), 'loop');
+        if (n) notifications.push(n);
+      }
+    });
+    let time = 0;
+    function playBlock(songId) {
+      let cursor = startCursor('loop', 0, false);
+      for (let i = 0; i < REPETITIONS * NOTES_PER_EXERCISE; i++) {
+        tracker.observe({cursor, songId, mode: 'loop', audioAt: time, audioEnd: time + .25});
+        cursor = advanceCursor(cursor, 'loop', 12);
+        time += .25;
+      }
+    }
+    playBlock(null); tracker.flush(time);
+    expect(notifications).toHaveLength(0);
+    playBlock('song'); tracker.flush(time - .01);
+    expect(notifications).toHaveLength(0);
+    tracker.flush(time);
+    expect(notifications).toEqual([{message: 'Exercise complete', detail: null}]);
+    playBlock('song'); tracker.flush(time);
+    expect(notifications).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 import { createPracticeWakeLock } from './screen_wake_lock.js?v=1';
-import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, completedExerciseIndices, songAchievementProgress, saveExerciseCompletion, SongExerciseTracker, SongRoundTracker } from './song_achievements.js?v=4';
+import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement, completedExerciseIndices, songAchievementProgress, saveExerciseCompletion, exerciseCompletionNotification, SongExerciseTracker, SongRoundTracker } from './song_achievements.js?v=5';
 import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
@@ -75,7 +75,7 @@ toast.setAttribute('aria-live', 'polite');
 toast.hidden = true;
 document.body.append(toast);
 let toastTimer;
-function notifyAchievement(message, perfect) {
+function notifyAchievement(message, perfect, detail = null) {
   clearTimeout(toastTimer);
   toast.replaceChildren();
   const icon = document.createElement('span');
@@ -86,9 +86,10 @@ function notifyAchievement(message, perfect) {
   const title = document.createElement('strong');
   title.textContent = message;
   content.append(title);
-  if (perfect && message !== 'Perfect time!') {
+  const subtitleText = detail || (perfect && message !== 'Perfect time!' ? 'Perfect time' : '');
+  if (subtitleText) {
     const subtitle = document.createElement('div');
-    subtitle.textContent = 'Perfect time';
+    subtitle.textContent = subtitleText;
     content.append(subtitle);
   }
   toast.append(icon, content);
@@ -112,7 +113,8 @@ const songExercise = new SongExerciseTracker({
     if (!message) return;
     write(achievementKey(scope), JSON.stringify(achievements));
     refreshSongProgress();
-    if (message === 'Song cleared!') notifyAchievement(message, false);
+    const notification = exerciseCompletionNotification(message, mode);
+    if (notification) notifyAchievement(notification.message, false, notification.detail);
   }
 });
 const volumeButton = createVolumeButton('sc-volume');

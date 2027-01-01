@@ -56,6 +56,13 @@ export function saveExerciseCompletion(records, {songId, exercise}, exerciseCoun
   records[songId] = {completed: completed.sort((a,b) => a-b), perfect: false};
   return 'progress';
 }
+// The save result is null for all previously earned completions, regardless
+// of their original transport mode. Never reward those exercises again.
+export function exerciseCompletionNotification(result, mode) {
+  if (result !== 'progress' && result !== 'Song cleared!') return null;
+  if (mode === 'loop') return {message: 'Exercise complete', detail: result === 'Song cleared!' ? result : null};
+  return result === 'Song cleared!' ? {message: result, detail: null} : null;
+}
 // One-time migration for the owner's previously completed Akcenty run.
 // Only a browser that already has an owner cloud backup can receive the
 // historical record, and only for an existing, exactly matching local track.
