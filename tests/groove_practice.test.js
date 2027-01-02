@@ -114,6 +114,65 @@ describe('finish the whole groove when a timed practice expires', () => {
     timer.begin(.1, false);
     expect(timer.snapshot().totalSeconds).toBe(8);
   });
+  it('stops at the full bar immediately before a five-minute target at 145 BPM', () => {
+    let now = 0;
+    const timer = new PracticeTimer(() => now);
+    const barMs = 4 * 60000 / 145;
+    timer.begin(5, true);
+    now = barMs;
+    timer.enterGroove();
+    now += 180 * barMs;
+    expect(timer.finishAtBoundary(145, barMs)).toBe(false);
+    now += barMs; // 181 complete bars, ~299.586 s
+    expect(timer.reachedTarget()).toBe(false);
+    expect(timer.finishAtBoundary(145, barMs)).toBe(true);
+    timer.stop();
+    expect(timer.elapsed()).toBeCloseTo(181 * barMs);
+    expect(timer.snapshot().remaining).toBe(0);
+    expect(timer.snapshot().totalSeconds).toBe(299);
+    timer.begin(5, false);
+    expect(timer.remaining()).toBe(300000);
+  });
+  it('still finishes a whole longer groove when the preceding end is not close enough', () => {
+    let now = 0;
+    const timer = new PracticeTimer(() => now);
+    const fourBars = 16 * 60000 / 145;
+    timer.begin(5, false);
+    now = fourBars * 45;
+    expect(timer.finishAtBoundary(145, fourBars)).toBe(false);
+    now += fourBars;
+    expect(timer.finishAtBoundary(145, fourBars)).toBe(true);
+  });
+  it('accepts a few milliseconds of jitter but never ends over half a second early', () => {
+    let now = 0;
+    const timer = new PracticeTimer(() => now);
+    timer.begin(5, false);
+    now = 299550;
+    expect(timer.finishAtBoundary(145, 1655)).toBe(true);
+    timer.begin(5, false);
+    now += 299499;
+    expect(timer.finishAtBoundary(60, 4000)).toBe(false);
+    now += 1;
+    expect(timer.finishAtBoundary(60, 4000)).toBe(true);
+  });
+  it('does not mark a count-in, paused timer, or untimed session complete', () => {
+    let now = 0;
+    const timer = new PracticeTimer(() => now);
+    timer.begin(.1, true);
+    now = 10000;
+    expect(timer.finishAtBoundary(145, 1655)).toBe(false);
+    timer.enterGroove();
+    now += 5800;
+    timer.pause();
+    expect(timer.finishAtBoundary(145, 1655)).toBe(false);
+    expect(timer.remaining()).toBe(200);
+    timer.resume();
+    expect(timer.finishAtBoundary(145, 1655)).toBe(true);
+    timer.stop();
+    timer.begin(0, false);
+    now += 10000;
+    expect(timer.finishAtBoundary(145, 1655)).toBe(false);
+  });
   it('does not request a boundary stop for untimed playback', () => {
     let now = 0;
     const timer = new PracticeTimer(() => now);

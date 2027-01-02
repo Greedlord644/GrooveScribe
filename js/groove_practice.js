@@ -9,6 +9,7 @@ export class PracticeTimer {
     this.startedAt = null;
     this.active = false;
     this.inCountIn = false;
+    this.finishedAtBoundary = false;
   }
   clearSession() {
     // Commit the displayed whole seconds of the previous session, so both
@@ -19,6 +20,7 @@ export class PracticeTimer {
     this.startedAt = null;
     this.active = false;
     this.inCountIn = false;
+    this.finishedAtBoundary = false;
   }
   begin(minutes, countIn) {
     this.clearSession();
@@ -39,12 +41,25 @@ export class PracticeTimer {
       (this.startedAt === null ? 0 : Math.max(0, at - this.startedAt));
     return elapsed;
   }
-  reachedTarget() {
+  reachedTarget(tolerance = 0) {
     return this.active && !this.inCountIn && this.startedAt !== null &&
-      this.duration > 0 && this.elapsed() >= this.duration;
+      this.duration > 0 && this.elapsed() + tolerance >= this.duration;
+  }
+  // Check only at the end of a complete groove, using the tempo of the
+  // MIDI track that just played. A target close to that boundary should
+  // not trigger another full repeat. Allow a quarter note plus 50 ms
+  // of scheduling jitter, capped at half a second and ~1/4 of short loops.
+  finishAtBoundary(bpm, grooveDuration) {
+    const tolerance = Number.isFinite(bpm) && bpm > 0 &&
+      Number.isFinite(grooveDuration) && grooveDuration > 0
+      ? Math.min(500, 60000 / bpm + 50, grooveDuration / 4 + 50)
+      : 0;
+    if (!this.reachedTarget(tolerance)) return false;
+    this.finishedAtBoundary = true;
+    return true;
   }
   remaining() {
-    return Math.max(0, this.duration - this.elapsed());
+    return this.finishedAtBoundary ? 0 : Math.max(0, this.duration - this.elapsed());
   }
   snapshot() {
     const elapsed = this.elapsed();
@@ -53,7 +68,7 @@ export class PracticeTimer {
       elapsed,
       seconds,
       totalSeconds: this.completedSeconds + seconds,
-      remaining: Math.max(0, this.duration - elapsed),
+      remaining: this.finishedAtBoundary ? 0 : Math.max(0, this.duration - elapsed),
     };
   }
   pause() {
@@ -255,7 +270,10 @@ export function installGroovePractice(writer) {
   // track; only the real groove track's start begins the practice clock.
   utils.practiceOwnsStats = true;
   utils.practiceShouldRepeat = () => configuredMinutes > 0;
-  utils.practiceShouldFinishAtBoundary = () => timer.reachedTarget();
+  utils.practiceShouldFinishAtBoundary = () => {
+    const player = globalThis.MIDI?.Player;
+    return timer.finishAtBoundary(player?.BPM, player?.endTime);
+  };
   utils.practiceTrackStarted = (fresh) => {
     if (fresh) timer.begin(configuredMinutes, !!utils.practiceCountIn);
     else if (!utils.practiceCountIn) timer.enterGroove();

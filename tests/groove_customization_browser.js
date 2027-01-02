@@ -1,5 +1,5 @@
 import {GrooveUtils} from '../js/groove_utils.js?v=11';
-import {installGroovePractice} from '../js/groove_practice.js?v=4';
+import {installGroovePractice} from '../js/groove_practice.js?v=5';
 import {installPersonalGrooves} from '../js/personal_grooves.js?v=14';
 import {installBackingTracks} from '../js/backing_ui.js?v=33';
 import {buildStaffContainerHTML} from '../js/viewHtml.js';
@@ -12,7 +12,8 @@ Object.defineProperty(window,'localStorage',{value:memoryStorage()});
 Object.defineProperty(window,'sessionStorage',{value:memoryStorage()});
 Object.defineProperty(window,'indexedDB',{value:{open(){const req={};queueMicrotask(()=>{req.error=Error('No tracks in test');req.onerror?.();});return req;}}});
 const utils=new GrooveUtils();
-utils.getTempo=()=>240;
+let testTempo=240;
+utils.getTempo=()=>testTempo;
 utils.getUrlStringFromGrooveData=()=>location.origin+location.pathname+'?Tempo=240';
 utils.hideContextMenu=menu=>{menu.hidden=true;utils.visible_context_menu=null;};
 const bars=4;
@@ -26,7 +27,7 @@ installPersonalGrooves(writer,{getGroovesAsHTML:()=>''});
 const mixer=installBackingTracks({volumeButton:$('grooveVolume'),button:$('grooveMusic'),getTempo:()=>240,grooveVolumeStore:writer.personalGrooveVolume});
 utils.midiEventCallbacks.loadMidiDataEvent=(root,fresh)=>{
   // Real MIDI player, real audio clock, silent synthetic test events.
-  const f=new Midi.File(),t=new Midi.Track();f.addTrack(t);t.setTempo(240);t.setInstrument(0,0x13);
+  const f=new Midi.File(),t=new Midi.Track();f.addTrack(t);t.setTempo(testTempo);t.setInstrument(0,0x13);
   utils.practiceCountIn=fresh;const count=fresh?4:bars*4;
   for(let i=0;i<count;i++){t.addNoteOn(9,38,0,100);t.addNoteOff(9,38,128);}
   if(fresh)utils.midiNoteHasChanged();else utils.midiResetNoteHasChanged();
@@ -152,7 +153,16 @@ $('run').addEventListener('click',async()=>{
     assert($('totalPlayTime').textContent.includes('0:08'),'Total time did not count the entire overrun');
     pass('Timed playback finishes the full second groove, excluding count-in');
     if(document.fullscreenElement) await document.exitFullscreen();
-    out.textContent='3/3 browser checks passed.'+(simulatedFullscreen?' (Fullscreen layout tested with simulated detection.)':'')+'\n'+passed.join('\n');
+    // At 164 BPM this same four-bar cycle ends at ~5.85 seconds.
+    // The target is six seconds but should not force another 5.85-second repeat.
+    testTempo=164;
+    utils.startMIDI_playback();
+    await waitFor(()=>!utils.practiceCountIn);
+    await waitFor(()=>!MIDI.Player.playing,8000);
+    assert($('timedRemaining').textContent==='0:00','Close boundary must mark the timer complete');
+    assert(['0:05','0:06'].includes($('timedElapsed').textContent),'Timer unexpectedly played another groove: '+$('timedElapsed').textContent);
+    pass('Timed playback stops at the near-target full groove boundary');
+    out.textContent='4/4 browser checks passed.' +(simulatedFullscreen?' (Fullscreen layout tested with simulated detection.)':'')+'\n'+passed.join('\n');
   }catch(error){
     utils.stopMIDI_playback();if(document.fullscreenElement)await document.exitFullscreen();
     out.textContent=passed.join('\n')+'\nFAIL '+error.message;
