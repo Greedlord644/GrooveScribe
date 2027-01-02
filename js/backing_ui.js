@@ -1,4 +1,4 @@
-import { normalizeGrooveVolume, effectiveGrooveVolumes, createGrooveVolume, changeGrooveVolume } from './groove_volume.js?v=1';
+import { normalizeGrooveVolume, effectiveGrooveVolumes, createGrooveVolume, changeGrooveVolume, grooveMixerTarget, sameGrooveMixerTarget } from './groove_volume.js?v=2';
 import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=6';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
@@ -237,9 +237,13 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   let importDraft=null, pendingImportGroup=null, importing=false, applying=false, importDetector=null;
   let mixerReady=false, importGroupTouched=false;
   function applyTrackVolume(){
-    settings.volumes.music = selectedMusicVolume(settings);
-    controller.setVolume('music', effectiveGrooveVolumes(settings, grooveOverride()).music);
-    if(mixerReady)syncVolume('music');
+    if (mixerReady) {
+      // Changing tracks also invalidates unfinished edits for the old track.
+      applyEffectiveVolumes();
+    } else {
+      settings.volumes.music = selectedMusicVolume(settings);
+      controller.setVolume('music', effectiveGrooveVolumes(settings, grooveOverride()).music);
+    }
   }
   async function commitTrack(next,source,grooveId=''){
     if(applying)throw Error('Wait for the current loop update to finish.');
@@ -345,7 +349,31 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   if (globalThis.MIDI?.WebAudio) {
     globalThis.MIDI.WebAudio.practiceDestinationForNote = (note, ctx) => controller.destinationFor(note, ctx);
   }
-  function saveSettings() { try { localStorage.setItem(key, JSON.stringify(settings)); } catch { } }
+  // Only an explicit global mixer edit may change the persisted global
+  // channels. Track selection, imports, opening dialogs and individual
+  // settings must preserve them, even if another tab changed them.
+  function refreshGlobalMixer() {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) {
+        const latest = normalizePreferences(JSON.parse(raw) || {}, scope);
+        settings.volumes = {...latest.volumes};
+        settings.musicVolumes = Object.assign(Object.create(null), latest.musicVolumes);
+      }
+    } catch { /* Retain the last known global settings if storage is unavailable. */ }
+    settings.volumes.music = selectedMusicVolume(settings);
+  }
+  function saveSettings(edit = null) {
+    refreshGlobalMixer();
+    if (edit?.channel) {
+      settings.volumes[edit.channel] = edit.level;
+      if (edit.channel === 'music') rememberMusicVolume(settings, edit.level);
+    } else if (edit?.removedTrack) {
+      delete settings.musicVolumes[edit.removedTrack];
+    }
+    settings.volumes.music = selectedMusicVolume(settings);
+    try { localStorage.setItem(key, JSON.stringify(settings)); } catch { }
+  }
   let musicIdentity = null, selectedIdentity = null;
   function buttonState() {
     if (settings.track !== selectedIdentity) { selectedIdentity = settings.track; onTrackSelected(selectedIdentity); }
@@ -442,10 +470,14 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     groups=readGroups();renderTracks();renderImportGroups();
     // Start every Music dialog visit with the song picker, not the mixer.
     $('backing-more-options').open = false;
+    prepareMixerDialog();
     dialog.showModal();
     if ((!controller.buffer || loadedId !== settings.track) && !loading) void recovered.then(() => loadSelected());
   });
-  volumeButton?.addEventListener('click', () => volumeDialog.showModal());
+  volumeButton?.addEventListener('click', () => {
+    prepareMixerDialog();
+    volumeDialog.showModal();
+  });
   for (const modal of [dialog, volumeDialog]) {
     for (const b of modal.querySelectorAll('.backing-close,.backing-done')) b.addEventListener('click', () => modal.close());
     // Keep global transport and tempo keyboard shortcuts out of dialogs,
@@ -467,15 +499,26 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   const mixers = [dialog, volumeDialog];
   const scopeBoxes = mixers.flatMap(modal => [...modal.querySelectorAll('[data-groove-volume]')]);
   const scopeMessages = mixers.flatMap(modal => [...modal.querySelectorAll('[data-groove-volume-status]')]);
+  const sliders = mixers.flatMap(modal => [...modal.querySelectorAll('[data-channel]')]);
+  const numericFields = mixers.flatMap(modal => [...modal.querySelectorAll('[data-percent]')]);
+  const pendingEdits = new WeakMap();
+  const currentTarget = () => grooveMixerTarget(settings, grooveVolumeStore?.get());
+  let renderedTarget = null;
+  function invalidateNumericEdits() {
+    for (const field of numericFields) pendingEdits.delete(field);
+  }
   function syncScope(error = '') {
     const item = grooveVolumeStore?.get();
     const local = grooveOverride();
     for (const box of scopeBoxes) { box.disabled = !item; box.checked = !!local; }
     for (const message of scopeMessages) message.textContent = error || (!item
-      ? 'Save or load a groove to use individual volume settings.'
-      : local ? 'Saved for ' + item.name + '.' : 'Changes apply to all grooves without individual settings.');
+      ? 'Global volume. Save or load a groove to use individual settings.'
+      : local ? 'Saved for ' + item.name + ' only.' : 'Global volume · applies to grooves without individual settings.');
   }
   function applyEffectiveVolumes() {
+    invalidateNumericEdits();
+    refreshGlobalMixer();
+    renderedTarget = currentTarget();
     const levels = effectiveGrooveVolumes(settings, grooveOverride());
     for (const [channel, level] of Object.entries(levels)) {
       controller.setVolume(channel, level);
@@ -483,19 +526,38 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     }
     syncScope();
   }
+  function prepareMixerDialog() {
+    grooveVolumeStore?.refresh?.();
+    applyEffectiveVolumes();
+  }
+  // Snapshot the rendered target, not a mutable "currently loaded groove"
+  // that may have changed by the time the browser delivers change/blur.
+  function targetFor(control) {
+    if (!control.closest('dialog')?.open ||
+        !sameGrooveMixerTarget(renderedTarget, currentTarget())) return null;
+    return renderedTarget;
+  }
   for (const box of scopeBoxes) box.addEventListener('change', () => {
+    const target = targetFor(box);
+    if (!target?.grooveId) { applyEffectiveVolumes(); return; }
+    invalidateNumericEdits();
+    refreshGlobalMixer();
     const value = box.checked ? createGrooveVolume(settings) : null;
-    if (grooveVolumeStore.set(value)) applyEffectiveVolumes();
-    else syncScope('Could not save individual volume settings.');
+    if (grooveVolumeStore.set(value, target.grooveId)) applyEffectiveVolumes();
+    else { applyEffectiveVolumes(); syncScope('Could not save individual volume settings.'); }
   });
   if (grooveVolumeStore) window.addEventListener('gs:personal-groove-selection', applyEffectiveVolumes);
-  const sliders = mixers.flatMap(modal => [...modal.querySelectorAll('[data-channel]')]);
-  const numericFields = mixers.flatMap(modal => [...modal.querySelectorAll('[data-percent]')]);
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) applyEffectiveVolumes();
+  });
   function syncVolume(channel, editing = null) {
     const percent = String(Math.round(controller.volumes[channel] * 100));
     for (const slider of sliders.filter(el => el.dataset.channel === channel)) slider.value = percent;
     for (const field of numericFields.filter(el => el.dataset.percent === channel)) {
-      if (field !== editing) field.value = percent;
+      if (field !== editing) {
+        pendingEdits.delete(field);
+        field.value = percent;
+      }
     }
     if (volumeButton) {
       const muted = controller.volumes.click === 0 && (controller.volumes.drums === 0 ||
@@ -505,36 +567,51 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
         (isAkcenty ? ' · Snare Accent ' + Math.round(controller.volumes.snareAccent * 100) + '% · Ghost Notes ' + Math.round(controller.volumes.snareGhost * 100) + '%' : '');
     }
   }
-  function applyPercent(channel, value, editing = null) {
+  function applyPercent(channel, value, target, editing = null) {
+    if (!sameGrooveMixerTarget(target, currentTarget())) return false;
     const level = clampVolume(channel, Math.round(value) / 100);
-    const local = grooveOverride();
-    if (local) {
-      if (!grooveVolumeStore.set(changeGrooveVolume(local, channel, level, settings.track))) {
-        syncVolume(channel);
+    if (target.individual) {
+      const local = grooveOverride();
+      if (!local || !grooveVolumeStore.set(changeGrooveVolume(local, channel, level, target.track), target.grooveId)) {
+        applyEffectiveVolumes();
         syncScope('Could not save individual volume settings.');
-        return;
+        return false;
       }
     } else {
-      settings.volumes[channel] = level;
-      if (channel === 'music') rememberMusicVolume(settings, level);
-      saveSettings();
+      // The global branch is reachable only from an explicit edit that
+      // started and finished with the same global scope. Never from a blur
+      // of an old local value or a programmatic refresh.
+      saveSettings({channel, level});
     }
     controller.setVolume(channel, level);
     syncVolume(channel, editing);
+    return true;
   }
   for (const input of sliders) {
-    input.addEventListener('input', () => applyPercent(input.dataset.channel, Number(input.value)));
+    input.addEventListener('input', () => applyPercent(input.dataset.channel, Number(input.value), targetFor(input)));
   }
   for (const field of numericFields) {
     const channel = field.dataset.percent;
     field.addEventListener('input', () => {
-      // Keep transient blank/out-of-range text editable; commit valid numbers
-      // immediately and clamp or restore on blur/Enter.
-      if (field.value !== '' && field.validity.valid) applyPercent(channel, Number(field.value), field);
+      const target = targetFor(field);
+      if (!target) { syncVolume(channel); return; }
+      // Valid edits are committed immediately. Only an actually edited
+      // invalid number is carried to blur/Enter for clamping. A clean field,
+      // or a field redrawn by a scope switch, must not write on blur.
+      pendingEdits.delete(field);
+      if (field.value !== '' && field.validity.valid) {
+        applyPercent(channel, Number(field.value), target, field);
+      } else {
+        pendingEdits.set(field, {target, value: field.valueAsNumber});
+      }
     });
     function commit() {
-      if (field.value === '' || !Number.isFinite(field.valueAsNumber)) syncVolume(channel);
-      else applyPercent(channel, field.valueAsNumber);
+      const edit = pendingEdits.get(field);
+      pendingEdits.delete(field);
+      if (edit && Number.isFinite(edit.value) &&
+          sameGrooveMixerTarget(edit.target, targetFor(field))) {
+        applyPercent(channel, edit.value, edit.target);
+      } else syncVolume(channel);
     }
     field.addEventListener('change', commit);
     field.addEventListener('blur', commit);
@@ -543,11 +620,17 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     });
   }
   for (const modal of mixers) {
+    modal.addEventListener('close', () => {
+      // No pending edit may survive a closed dialog.
+      if (!modal.open) for (const field of modal.querySelectorAll('[data-percent]')) pendingEdits.delete(field);
+    });
     for (const reset of modal.querySelectorAll('[data-reset-channel]')) {
-      reset.addEventListener('click', () => applyPercent(reset.dataset.resetChannel, 100));
+      reset.addEventListener('click', () => applyPercent(reset.dataset.resetChannel, 100, targetFor(reset)));
     }
-    modal.querySelector('.backing-reset-all').addEventListener('click', () => {
-      for (const input of modal.querySelectorAll('[data-channel]')) applyPercent(input.dataset.channel, 100);
+    const resetAll = modal.querySelector('.backing-reset-all');
+    resetAll.addEventListener('click', () => {
+      const target = targetFor(resetAll);
+      for (const input of modal.querySelectorAll('[data-channel]')) applyPercent(input.dataset.channel, 100, target);
     });
   }
   mixerReady=true;
@@ -694,8 +777,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       try{removeBackingLinks(track.id);}catch{}
       controller.clearTrack();loadedId='';
       imported = imported.filter(t => t.id !== track.id);
-      delete settings.musicVolumes[track.id];
       settings.track = imported[0]?.id || BUILTIN_TRACKS[0]?.id || '';
+      saveSettings({removedTrack:track.id});
       saveGroups(groups.map(g=>({...g,members:g.members.filter(id=>id!==track.id)})));
       saveSettings();renderTracks();void loadSelected(true);
     } catch { report('Could not delete the track.', true); }

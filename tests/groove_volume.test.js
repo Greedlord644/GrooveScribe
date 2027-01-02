@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizePreferences } from '../js/backing_ui.js';
-import { createGrooveVolume, changeGrooveVolume, effectiveGrooveVolumes, normalizeGrooveVolume } from '../js/groove_volume.js';
+import { createGrooveVolume, changeGrooveVolume, effectiveGrooveVolumes, normalizeGrooveVolume, grooveMixerTarget, sameGrooveMixerTarget } from '../js/groove_volume.js';
 import { readGrooveLibrary, updateGroove, undoGroove, deleteGroove } from '../js/personal_groove_data.js';
 
 describe('individual saved groove volume', () => {
@@ -45,5 +45,24 @@ describe('individual saved groove volume', () => {
     expect(effectiveGrooveVolumes(settings,local)).toEqual({drums:1,click:0,music:1.5});
     expect(effectiveGrooveVolumes(settings,null)).toEqual({drums:.8,click:.9,music:.7});
     expect(normalizeGrooveVolume(null)).toBe(null);
+  });
+});
+
+describe('volume edit ownership', () => {
+  const settings = {track:'song-a'};
+  const a = {id:'A',volume:{drums:.7,click:1}};
+  const b = {id:'B'};
+  it('does not redirect a delayed individual edit to global or a second saved groove', () => {
+    const old = grooveMixerTarget(settings,a);
+    expect(sameGrooveMixerTarget(old,grooveMixerTarget(settings,b))).toBe(false);
+    expect(sameGrooveMixerTarget(old,grooveMixerTarget(settings,null))).toBe(false);
+    expect(sameGrooveMixerTarget(old,grooveMixerTarget(settings,{...a,volume:null}))).toBe(false);
+    expect(sameGrooveMixerTarget(old,grooveMixerTarget(settings,{...a,id:'C'}))).toBe(false);
+    expect(sameGrooveMixerTarget(old,grooveMixerTarget(settings,{...a,volume:{drums:.3,click:1}}))).toBe(true);
+  });
+  it('invalidates delayed music edits when the track changes even in the same groove', () => {
+    const old = grooveMixerTarget(settings,a);
+    expect(sameGrooveMixerTarget(old,grooveMixerTarget({track:'song-b'},a))).toBe(false);
+    expect(sameGrooveMixerTarget(null,old)).toBe(false);
   });
 });

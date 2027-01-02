@@ -90,10 +90,12 @@ export function installPersonalGrooves(writer, builtIns) {
   // its musical snapshot, update/undo history, group membership, or dates.
   writer.personalGrooveVolume = {
     get: () => library.items.find(item => item.id === loadedId) || null,
-    set: volume => {
+    refresh: () => { read(); return library.items.find(item => item.id === loadedId) || null; },
+    set: (volume, expectedId = loadedId) => {
       read();
       const item = library.items.find(entry => entry.id === loadedId);
-      if (!storageOK || !item) return false;
+      // A stale event must never be able to write to a newly selected groove.
+      if (!storageOK || !item || loadedId !== expectedId) return false;
       const next = {...item};
       if (volume === null) delete next.volume;
       else next.volume = volume;

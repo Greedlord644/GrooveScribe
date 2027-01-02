@@ -1,7 +1,7 @@
 import {GrooveUtils} from '../js/groove_utils.js?v=11';
 import {installGroovePractice} from '../js/groove_practice.js?v=4';
-import {installPersonalGrooves} from '../js/personal_grooves.js?v=13';
-import {installBackingTracks} from '../js/backing_ui.js?v=32';
+import {installPersonalGrooves} from '../js/personal_grooves.js?v=14';
+import {installBackingTracks} from '../js/backing_ui.js?v=33';
 import {buildStaffContainerHTML} from '../js/viewHtml.js';
 const $=id=>document.getElementById(id);
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
@@ -52,25 +52,78 @@ $('run').addEventListener('click',async()=>{
   $('run').disabled=true;
   try {
     await MIDI.Player.ctx.resume();
+    const openVolume=()=>$('grooveVolume').click();
+    const closeVolume=()=>volume.querySelector('.backing-done').click();
+    const storedGlobal=()=>JSON.parse(localStorage.getItem('groovescribe.backingSettings.v1.groove'));
+    openVolume();
     assert(box.disabled,'Unsaved groove checkbox should be disabled');
-    input(drums,65);input(click,75);
+    input(drums,65);input(click,75);closeVolume();
     save('Groove A');save('Groove B');load('Groove A');
+    openVolume();
     assert(drums.value==='65'&&click.value==='75','Global settings not loaded');
     box.closest('label').click();
     assert(box.checked,'Clicking the label should check the box');
-    input(drums,17);input(click,0);
-    const global=JSON.parse(localStorage.getItem('groovescribe.backingSettings.v1.groove'));
-    assert(global.volumes.drums===.65&&global.volumes.click===.75,'Local changes leaked into global volume');
+    // Match the reported 70% scenario with a real open/close/focus lifecycle.
+    drums.focus();input(drums,70);
+    input(click,0);
+    assert(storedGlobal().volumes.drums===.65&&storedGlobal().volumes.click===.75,'Local changes leaked into global volume');
+    closeVolume();
     load('Groove B');
+    openVolume();
     assert(!box.checked&&drums.value==='65'&&click.value==='75','Other groove inherited local levels');
-    load('Groove A');
-    assert(box.checked&&drums.value==='17'&&click.value==='0','Saved local levels not restored');
-    assert(mixer.controller.volumes.drums===.17&&mixer.controller.volumes.click===0,'Audio bus values did not follow');
+    // Reproduce a late browser change/blur with the previous groove's value.
+    // In the old implementation this unconditionally wrote 70% to global.
+    drums.value='70';
+    drums.dispatchEvent(new Event('change'));
+    drums.value='70';
+    drums.dispatchEvent(new Event('blur'));
+    assert(storedGlobal().volumes.drums===.65&&drums.value==='65','Late event from Groove A overwrote global volume');
+    // A real slider move with no local override still edits global.
+    const slider=volume.querySelector('[data-channel="drums"]');
+    input(slider,82);
+    assert(storedGlobal().volumes.drums===.82,'Explicit global slider edit not saved');
+    closeVolume();load('Groove A');openVolume();
+    assert(box.checked&&drums.value==='70'&&click.value==='0','Saved local levels not restored');
+    assert(mixer.controller.volumes.drums===.7&&mixer.controller.volumes.click===0,'Audio bus values did not follow');
     const saved=JSON.parse(localStorage.getItem('groovescribe.personalGrooves.v1'));
-    assert(saved.items.find(item=>item.name==='Groove A').volume.drums===.17,'Override missing from stored groove');
+    assert(saved.items.find(item=>item.name==='Groove A').volume.drums===.7,'Override missing from stored groove');
+    // Reset buttons affect only the active individual mixer.
+    volume.querySelector('[data-reset-channel="drums"]').click();
+    assert(drums.value==='100'&&storedGlobal().volumes.drums===.82,'Local reset changed global');
+    input(drums,70);closeVolume();
+    load('Groove B');openVolume();
+    assert(!box.checked&&drums.value==='82'&&click.value==='75','Global value not restored after local reset');
+    box.closest('label').click();input(drums,33);
+    closeVolume();load('Groove A');openVolume();
+    assert(box.checked&&drums.value==='70','Groove B changed Groove A');
     box.closest('label').click();
-    assert(!box.checked&&drums.value==='65'&&click.value==='75','Unchecking did not restore global levels');
-    pass('Saved-groove mixer isolation, persistence, audio bus values and checkbox labels');
+    assert(!box.checked&&drums.value==='82'&&click.value==='75','Unchecking did not restore global levels');
+    closeVolume();
+    load('Groove B');openVolume();
+    assert(box.checked&&drums.value==='33','Groove B individual volume missing');
+    assert(storedGlobal().volumes.drums===.82&&storedGlobal().volumes.click===.75,'Global values changed during local switches');
+    closeVolume();
+    // The second mixer in Music > More options must share the same local
+    // target, but never write to the ordinary global settings.
+    $('grooveMusic').click();
+    $('backing-more-options').open=true;
+    const musicMixer=mixer.dialog;
+    assert(musicMixer.querySelector('[data-groove-volume]').checked,'Music dialog lost the individual scope');
+    input(musicMixer.querySelector('[data-channel="click"]'),42);
+    musicMixer.querySelector('.backing-done').click();
+    openVolume();
+    assert(box.checked&&drums.value==='33'&&click.value==='42','Music and Volume dialog settings did not match');
+    assert(storedGlobal().volumes.click===.75,'Music dialog leaked local click volume into global');
+    // No implicit persistence when another tab has updated the global mixer.
+    const otherTab=storedGlobal();otherTab.volumes.drums=.91;
+    localStorage.setItem('groovescribe.backingSettings.v1.groove',JSON.stringify(otherTab));
+    closeVolume();
+    $('grooveMusic').click();mixer.dialog.querySelector('.backing-done').click();
+    assert(storedGlobal().volumes.drums===.91,'Opening music restored a stale global value');
+    load('Groove A');openVolume();
+    assert(!box.checked&&drums.value==='91','Global value from another tab not loaded');
+    closeVolume();
+    pass('Saved-groove mixer isolation: 70% vs global 65%/82%, delayed blur/change, resets, separate grooves and storage refresh');
 
     $('grooveTime').click();$('grooveMinutes').value='0.1';$('grooveTimeForm').requestSubmit();
     // At 240 BPM a four-bar groove lasts four seconds. The six-second

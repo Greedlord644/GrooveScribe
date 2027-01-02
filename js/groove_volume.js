@@ -40,3 +40,17 @@ export function changeGrooveVolume(override, channel, value, track) {
   }
   return next;
 }
+
+// An edit is owned by the selected groove AND the selected backing track at
+// the time it was rendered. In particular, "global" is not a fallback when a
+// delayed event from an individual groove arrives after switching.
+export function grooveMixerTarget(settings, item) {
+  return { grooveId: item?.id ?? null,
+    individual: normalizeGrooveVolume(item?.volume) !== null,
+    track: settings.track || '' };
+}
+
+export function sameGrooveMixerTarget(a, b) {
+  return !!a && !!b && a.grooveId === b.grooveId &&
+    a.individual === b.individual && a.track === b.track;
+}
