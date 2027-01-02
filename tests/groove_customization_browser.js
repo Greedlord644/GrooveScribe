@@ -75,7 +75,16 @@ $('run').addEventListener('click',async()=>{
     $('grooveTime').click();$('grooveMinutes').value='0.1';$('grooveTimeForm').requestSubmit();
     // At 240 BPM a four-bar groove lasts four seconds. The six-second
     // target must finish the full second round, following a one-second count-in.
-    await document.documentElement.requestFullscreen();
+    let simulatedFullscreen = false;
+    try { await document.documentElement.requestFullscreen(); }
+    catch {
+      // Some automated/embedded browsers deny fullscreen requests. Exercise
+      // the identical focus-mode detector and real DOM layout without F11.
+      simulatedFullscreen = true;
+      const nativeMatchMedia = window.matchMedia.bind(window);
+      window.matchMedia = query => query === '(display-mode: fullscreen)'
+        ? {matches:true} : nativeMatchMedia(query);
+    }
     utils.startMIDI_playback();
     await waitFor(()=>document.body.classList.contains('groove-follow-grid'));
     assert($('musicalInput').scrollWidth>$('musicalInput').clientWidth,'Four-bar test grid must overflow the viewport');
@@ -89,8 +98,8 @@ $('run').addEventListener('click',async()=>{
     assert(!document.body.classList.contains('groove-follow-grid'),'Grid did not leave follow mode');
     assert($('totalPlayTime').textContent.includes('0:08'),'Total time did not count the entire overrun');
     pass('Timed playback finishes the full second groove, excluding count-in');
-    await document.exitFullscreen();
-    out.textContent='3/3 browser checks passed.\n'+passed.join('\n');
+    if(document.fullscreenElement) await document.exitFullscreen();
+    out.textContent='3/3 browser checks passed.'+(simulatedFullscreen?' (Fullscreen layout tested with simulated detection.)':'')+'\n'+passed.join('\n');
   }catch(error){
     utils.stopMIDI_playback();if(document.fullscreenElement)await document.exitFullscreen();
     out.textContent=passed.join('\n')+'\nFAIL '+error.message;
