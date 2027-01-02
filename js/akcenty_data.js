@@ -22,8 +22,26 @@ export const ACCENT_EXERCISES = Object.freeze(accents.map(bars => bars.map(posit
   Array.from({length: 8}, (_, i) => positions.includes(i + 1) ? 'A' : 'G').join('')
 ).join('')));
 
+export const ACCENTS_SIXTEENTHS_SCOPE = 'akcenty16';
+
+// Share the established Akcenty controls/mixer settings, but never its records.
+export function practiceVariant(page) {
+  const doubleGhost = page === ACCENTS_SIXTEENTHS_SCOPE;
+  const isAkcenty = page === 'akcenty' || doubleGhost;
+  const settingsScope = isAkcenty ? 'akcenty' : 'stick';
+  return {isAkcenty, doubleGhost, scope: doubleGhost ? ACCENTS_SIXTEENTHS_SCOPE : settingsScope, settingsScope};
+}
+
 export function accentSample(stroke) {
   return stroke === 'A'
     ? {note: constant_OUR_MIDI_SNARE_ACCENT, velocity: constant_OUR_MIDI_VELOCITY_ACCENT}
     : {note: constant_OUR_MIDI_SNARE_GHOST, velocity: constant_OUR_MIDI_VELOCITY_GHOST};
+}
+
+/** Each visual eighth occupies the same time; a quiet stroke can sound twice. */
+export function accentHits(stroke, bpm, doubleGhost = false) {
+  const sample = accentSample(stroke);
+  return doubleGhost && stroke === 'G'
+    ? [{...sample, offset: 0}, {...sample, offset: 15 / bpm}]
+    : [{...sample, offset: 0}];
 }

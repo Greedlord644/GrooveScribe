@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ACCENT_EXERCISES, accentSample } from '../js/akcenty_data.js';
+import { ACCENT_EXERCISES, accentSample, accentHits, practiceVariant, ACCENTS_SIXTEENTHS_SCOPE } from '../js/akcenty_data.js';
 import { advanceCursor, startCursor, nextExercise, isRoundBoundary, resumeCursor, speedUpTempo, REPETITIONS, NOTES_PER_EXERCISE } from '../js/stick_control_data.js';
 import { ExerciseRecords } from '../js/stick_control_records.js';
 import { constant_OUR_MIDI_SNARE_GHOST, constant_OUR_MIDI_SNARE_ACCENT, constant_OUR_MIDI_VELOCITY_ACCENT, constant_OUR_MIDI_VELOCITY_GHOST } from '../js/constants.js';
@@ -13,6 +13,25 @@ describe('Akcenty practice', () => {
     expect(ACCENT_EXERCISES[11]).toBe('AAGAAGGAAGGAAGGG');
     expect(accentSample('A')).toEqual({note:constant_OUR_MIDI_SNARE_ACCENT, velocity:constant_OUR_MIDI_VELOCITY_ACCENT});
     expect(accentSample('G')).toEqual({note:constant_OUR_MIDI_SNARE_GHOST, velocity:constant_OUR_MIDI_VELOCITY_GHOST});
+  });
+  it('uses the same exercises/settings but a separate record scope for sixteenths', () => {
+    expect(practiceVariant('akcenty')).toEqual({isAkcenty:true,doubleGhost:false,scope:'akcenty',settingsScope:'akcenty'});
+    expect(practiceVariant(ACCENTS_SIXTEENTHS_SCOPE)).toEqual({isAkcenty:true,doubleGhost:true,scope:'akcenty16',settingsScope:'akcenty'});
+    expect(practiceVariant('stick')).toEqual({isAkcenty:false,doubleGhost:false,scope:'stick',settingsScope:'stick'});
+  });
+  it('sounds two evenly spaced ghost sixteenths in the same eighth slot, leaving accents untouched', () => {
+    for (const bpm of [20,80,120,145,145.5,300]) {
+      expect(accentHits('A',bpm,true)).toEqual([{...accentSample('A'),offset:0}]);
+      expect(accentHits('G',bpm,false)).toEqual([{...accentSample('G'),offset:0}]);
+      expect(accentHits('G',bpm,true)).toEqual([{...accentSample('G'),offset:0},{...accentSample('G'),offset:15/bpm}]);
+      for (const pattern of ACCENT_EXERCISES) {
+        const duration = pattern.length * 30/bpm;
+        const hits = [...pattern].flatMap((stroke,i)=>accentHits(stroke,bpm,true).map(hit=>i*30/bpm+hit.offset));
+        expect(hits.length).toBe(16 + [...pattern].filter(stroke=>stroke==='G').length);
+        expect(hits.every(hit=>hit>=0 && hit<duration)).toBe(true);
+        expect(hits.every((hit,i)=>i===0 || hit>hits[i-1])).toBe(true);
+      }
+    }
   });
   it('repeats each exercise exactly twenty times, wraps Exercise 12, and previews the correct next exercise', () => {
     let c=startCursor('all',0,false);

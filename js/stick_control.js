@@ -4,20 +4,19 @@ import { achievementKey, readAchievements, saveAchievement, seedOwnerAchievement
 import { installBackup } from './backup_ui.js?v=3';
 import { practiceTempo } from './practice_tempo.js?v=1';
 // Standalone Stick Control practice view; GPL v2; added 2026-12-29.
-import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=34';
+import { installBackingTracks, createVolumeButton } from './backing_ui.js?v=35';
 import { ExerciseRecords } from './stick_control_records.js?v=4';
 import { EXERCISES as STICK_EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, startCursor, advanceCursor, eighthNoteSeconds, resumeCursor, nextExercise, shouldClick, speedUpTempo, isRoundBoundary, formatElapsed } from './stick_control_data.js?v=5';
 import { constant_OUR_MIDI_SNARE_NORMAL, constant_OUR_MIDI_METRONOME_1, constant_OUR_MIDI_METRONOME_NORMAL, constant_OUR_MIDI_VELOCITY_NORMAL } from './constants.js';
 
-import { ACCENT_EXERCISES, accentSample } from './akcenty_data.js?v=2';
+import { ACCENT_EXERCISES, accentHits, practiceVariant } from './akcenty_data.js?v=3';
 
 installCheckboxLabels();
 
-// Both practice pages use exactly the same transport, records and audio clock.
-const isAkcenty = document.body.dataset.practice === 'akcenty';
+// The practice pages share the transport and audio clock, not their records.
+const {isAkcenty, doubleGhost, scope, settingsScope} = practiceVariant(document.body.dataset.practice);
 const EXERCISES = isAkcenty ? ACCENT_EXERCISES : STICK_EXERCISES;
 const exerciseCount = EXERCISES.length;
-const scope = isAkcenty ? 'akcenty' : 'stick';
 const $ = (id) => document.getElementById(id);
 const play = $('sc-play');
 const stop = $('sc-stop');
@@ -35,12 +34,12 @@ const countIn = $('sc-count-in');
 const leftColumn = $('sc-left'), rightColumn = $('sc-right');
 const score = $('sc-current-score');
 const status = $('sc-status');
-const tempoKey = 'groovescribe.' + scope + 'Tempo.v1';
+const tempoKey = 'groovescribe.' + settingsScope + 'Tempo.v1';
 const countInKey = 'groovescribe.countIn.v1';
-const clickKey = 'groovescribe.' + scope + 'Click.v1';
-const frequencyKey = 'groovescribe.' + scope + 'ClickFrequency.v2';
-const soloKey = 'groovescribe.' + scope + 'Solo.v1';
-const speedKey = 'groovescribe.' + scope + 'SpeedSettings.v1';
+const clickKey = 'groovescribe.' + settingsScope + 'Click.v1';
+const frequencyKey = 'groovescribe.' + settingsScope + 'ClickFrequency.v2';
+const soloKey = 'groovescribe.' + settingsScope + 'Solo.v1';
+const speedKey = 'groovescribe.' + settingsScope + 'SpeedSettings.v1';
 const cards = [];
 let mode = 'all';
 let chosen = 0;
@@ -52,6 +51,7 @@ let currentNote = -1;
 let nextCursor;
 let nextAt = 0;
 let scheduled = [];
+let scheduledDrumHits = [];
 let sourceHandles = new Set();
 let intervalId = null;
 let frameId = null;
@@ -122,7 +122,7 @@ const songExercise = new SongExerciseTracker({
 });
 const volumeButton = createVolumeButton('sc-volume');
 document.querySelector('.sc-tempo').before(volumeButton);
-const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, setPracticeTempo: bpm => updateTempo(bpm), scope,
+const backing = installBackingTracks({ button: $('sc-music'), volumeButton, getTempo: () => tempo, setPracticeTempo: bpm => updateTempo(bpm), scope: settingsScope, songFilterScope: scope,
   pausePractice: () => { if (running || starting) pause(); },
   getTrackAchievement: id => songAchievementProgress(achievements[id], exerciseCount),
   onTrackSelected: id => { selectedSongId = id; renderExerciseProgress(); },
@@ -363,6 +363,10 @@ function playSample(note, at, velocity = constant_OUR_MIDI_VELOCITY_NORMAL) {
     setTimeout(() => sourceHandles.delete(source), Math.max(0, (at - clock()) * 1000) + 50);
   }
 }
+function playDrumSample(note, at, velocity) {
+  playSample(note, at, velocity);
+  scheduledDrumHits.push(at);
+}
 function schedule() {
   if (!running) return;
   const now = clock();
@@ -392,15 +396,18 @@ function schedule() {
       backingBeat += .5;
       if (!solo.checked) {
         if (isAkcenty) {
-          const {note, velocity} = accentSample(EXERCISES[cursor.exercise][cursor.note]);
-          playSample(note, nextAt, velocity);
-        } else playSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
+          // Keep the visual cursor and backing synchronization at eighth-note
+          // resolution; only the sound of a quiet stroke gains a second hit.
+          for (const hit of accentHits(EXERCISES[cursor.exercise][cursor.note], scheduledTempo, doubleGhost)) {
+            playDrumSample(hit.note, nextAt + hit.offset, hit.velocity);
+          }
+        } else playDrumSample(constant_OUR_MIDI_SNARE_NORMAL, nextAt);
       }
       if (shouldClick(frequency, cursor.note)) {
         playSample(cursor.note % 8 === 0 ? constant_OUR_MIDI_METRONOME_1 : constant_OUR_MIDI_METRONOME_NORMAL, nextAt);
       }
     }
-    scheduled.push({ cursor, songId, at: nextAt, bpm: scheduledTempo, endAt: nextAt + eighthNoteSeconds(scheduledTempo), wrap, autoTempo, soundingNote: cursor.countIn === 0 && !solo.checked });
+    scheduled.push({ cursor, songId, at: nextAt, bpm: scheduledTempo, endAt: nextAt + eighthNoteSeconds(scheduledTempo), wrap, autoTempo });
     lastScheduledCursor = cursor;
     nextCursor = advanceCursor(cursor, mode, exerciseCount);
     nextAt += cursor.countIn > 0 ? 60 / scheduledTempo : eighthNoteSeconds(scheduledTempo);
@@ -419,9 +426,12 @@ function displayDue() {
     // earned on the same note create only one notification.
     songRound.observe(achievementEvent);
     songExercise.observe(achievementEvent);
-    if (due.soundingNote) totalNotes++;
     if (due.wrap) completeRoundEligible = true;
     if (due.autoTempo !== null) updateTempo(due.autoTempo, false);
+  }
+  while (scheduledDrumHits.length && scheduledDrumHits[0] <= now) {
+    scheduledDrumHits.shift();
+    totalNotes++;
   }
   records.flush(now);
   songRound.flush(now);
@@ -459,6 +469,7 @@ function cancelPlayback(resumeMusic=false, pauseAt=undefined) {
     } catch { /* already ended */ }
   }
   sourceHandles.clear();
+  scheduledDrumHits = [];
   if (!globalThis.MIDI?.Player?.ctx) globalThis.MIDI?.AudioTag?.stopAllNotes?.();
 }
 function readyControls() {

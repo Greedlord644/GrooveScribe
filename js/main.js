@@ -14,8 +14,8 @@ import { GrooveWriter } from './groove_writer.js?v=14';
 import { GrooveUtils } from './groove_utils.js?v=11';
 import { grooves } from './grooves.js';
 import { installGroovePractice } from './groove_practice.js?v=6';
-import { installGrooveBacking } from './backing_ui.js?v=34';
-import { installExercises } from './exercises.js?v=3';
+import { installGrooveBacking } from './backing_ui.js?v=35';
+import { installExercises } from './exercises.js?v=4';
 import { isLadderPage, ladderPageQuery, LADDER_PAGE, installLadderView } from './subdivision_ladder.js?v=1';
 import { installPersonalGrooves } from './personal_grooves.js?v=14';
 

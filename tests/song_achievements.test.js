@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {SongRoundTracker,SongExerciseTracker,saveAchievement,saveExerciseCompletion,exerciseCompletionNotification,isSongCleared,seedOwnerAchievement,readAchievements,achievementKey} from '../js/song_achievements.js';
 import {EXERCISES, REPETITIONS, NOTES_PER_EXERCISE, advanceCursor, startCursor} from '../js/stick_control_data.js';
-import {ACCENT_EXERCISES} from '../js/akcenty_data.js';
+import {ACCENT_EXERCISES,ACCENTS_SIXTEENTHS_SCOPE} from '../js/akcenty_data.js';
 import {trackPickerLabel} from '../js/backing_track_picker.js';
 import {localValues} from '../js/backup_data.js';
 
@@ -124,6 +124,7 @@ describe('Song achievement records',()=>{
     const storage=fakeStorage({'gsbackup.state.v1':JSON.stringify({base:'backup',last:{id:'backup'}})});
     const records=readAchievements(storage,'akcenty');
     expect(seedOwnerAchievement(storage,'stick',tracks,records)).toBe(false);
+    expect(seedOwnerAchievement(storage,ACCENTS_SIXTEENTHS_SCOPE,tracks,records)).toBe(false);
     expect(seedOwnerAchievement(fakeStorage(),'akcenty',tracks,records)).toBe(false);
     expect(seedOwnerAchievement(storage,'akcenty',tracks,records)).toBe(true);
     expect(records['local-song']).toEqual({bestMs:1331000,perfect:false});
@@ -135,6 +136,19 @@ describe('Song achievement records',()=>{
 });
 
 describe('Independent exercise completions',()=>{
+  it('starts sixteenth-note accents with no inherited clears and persists separate progress and times in backups',()=>{
+    const scope=ACCENTS_SIXTEENTHS_SCOPE;
+    const original={track:{bestMs:1331000,perfect:true,perfectMs:1331000}};
+    const storage=fakeStorage({[achievementKey('akcenty')]:JSON.stringify(original)});
+    const records=readAchievements(storage,scope);
+    expect(Object.keys(records)).toHaveLength(0);
+    expect(saveExerciseCompletion(records,{songId:'track',exercise:0},12)).toBe('progress');
+    expect(saveAchievement(records,{songId:'track',elapsedMs:2400000,perfect:true})).toBe('Song cleared!');
+    storage.setItem(achievementKey(scope),JSON.stringify(records));
+    expect(readAchievements(storage,'akcenty').track).toEqual(original.track);
+    expect(readAchievements(storage,scope).track).toEqual({bestMs:2400000,perfect:true,perfectMs:2400000});
+    expect(JSON.parse(localValues(storage)[achievementKey(scope)]).track).toEqual(records.track);
+  });
   function exerciseSetup(exerciseCount=3) {
     const rounds=[],finished=[];
     const round=new SongRoundTracker({exerciseCount,repetitions:2,notes:2,onComplete:r=>rounds.push(r)});
@@ -237,7 +251,7 @@ describe('Independent exercise completions',()=>{
 
 describe('Loop Selected exercise notifications', () => {
   it('only notifies a first completion for the selected song, including across reloads and modes', () => {
-    for (const [scope, count] of [['akcenty', 12], ['stick', 24]]) {
+    for (const [scope, count] of [['akcenty', 12], [ACCENTS_SIXTEENTHS_SCOPE, 12], ['stick', 24]]) {
       const storage = fakeStorage();
       let records = readAchievements(storage, scope);
       const award = (songId, exercise, mode) => exerciseCompletionNotification(

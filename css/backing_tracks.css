@@ -150,7 +150,7 @@
 .backing-more-options[open] > summary { margin-bottom: 4px; }
 .backing-bottom-actions{margin-top:12px;}
 #exercisesAnchor{background:transparent;font:inherit;}
-#exercisesContextMenu{position:fixed;left:0;top:0;width:190px;}
+#exercisesContextMenu{position:fixed;left:0;top:0;width:220px;max-width:calc(100vw - 8px);}
 #exercisesContextMenu li{padding:0;}
 #exercisesContextMenu li a,#exercisesContextMenu li button{display:block;width:100%;box-sizing:border-box;text-align:left;background:none;border:0;color:inherit;padding:10px;font:inherit;cursor:pointer;text-decoration:none;}
 

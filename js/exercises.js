@@ -12,10 +12,10 @@ export function installExercises(writer) {
     if(utils.visible_context_menu===menu){close();return;}
     const rect=anchor.getBoundingClientRect();
     menu.style.top=rect.bottom+'px';
-    menu.style.left=Math.max(4,Math.min(rect.right-190,window.innerWidth-194))+'px';
     utils.showContextMenu(menu);
+    menu.style.left=Math.max(4,Math.min(rect.right-menu.offsetWidth,window.innerWidth-menu.offsetWidth-4))+'px';
   });
-  for (const id of ['stickControlAnchor','akcentyAnchor']) document.getElementById(id)?.addEventListener('click',()=>{
+  for (const id of ['stickControlAnchor','akcentyAnchor','akcenty16Anchor']) document.getElementById(id)?.addEventListener('click',()=>{
     try{sessionStorage.setItem('groovescribe.returnQuery.v1',window.location.search);}catch{}
     close();
   });

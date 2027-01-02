@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akcenty s šestnáctinami | Groove Scribe</title>
+  <link rel="icon" href="./images/gscribe-icon-96.png">
+  <link rel="stylesheet" href="./css/stick_control.css?v=9">
+  <link rel="stylesheet" href="./css/backing_tracks.css?v=17">
+  <!-- Reuse the Groove Scribe drum soundfont and MIDI.js audio driver. -->
+  <script src="./MIDI.js/js/MIDI/AudioDetect.js"></script>
+  <script src="./MIDI.js/js/MIDI/LoadPlugin.js"></script>
+  <script src="./MIDI.js/js/MIDI/Plugin.js?v=3"></script>
+  <script src="./MIDI.js/js/MIDI/Player.js?v=4"></script>
+  <script src="./MIDI.js/inc/DOMLoader.XMLHttp.js"></script>
+  <script src="./MIDI.js/inc/jasmid/stream.js"></script>
+  <script src="./MIDI.js/inc/jasmid/midifile.js"></script>
+  <script src="./MIDI.js/inc/jasmid/replayer.js"></script>
+  <script src="./MIDI.js/inc/Base64.js"></script>
+  <script src="./MIDI.js/inc/base64binary.js"></script>
+  <script src="./js/unmute.js"></script>
+<link rel="stylesheet" href="./css/backup.css?v=1">
+  <link rel="stylesheet" href="./css/checkbox_labels.css?v=1">
+</head>
+<body data-practice="akcenty16">
+  <header class="sc-header">
+    <a id="sc-back" href="./index.html" class="sc-back">← Groove editor</a>
+    <div><h1>Akcenty s šestnáctinami</h1><p>Accent exercises · Page 4</p></div>
+    <button type="button" id="sc-backup">Backup &amp; Restore</button>
+    <img alt="Groove Scribe" src="./images/GScribe_Logo_word_stack.svg">
+  </header>
+  <main>
+    <section class="sc-console" aria-label="Practice controls">
+      <div class="sc-toolbar">
+        <div class="sc-transport">
+          <button type="button" class="sc-play" id="sc-play" disabled>Loading sounds…</button>
+          <button type="button" id="sc-stop">Reset</button>
+        </div>
+        <div class="sc-tempo">
+          <label for="sc-bpm">BPM</label>
+          <button type="button" class="sc-tempo-step" id="sc-down" aria-label="Decrease tempo by 1 BPM">−</button>
+          <input type="number" id="sc-bpm" min="20" max="300" step="0.01" value="80">
+          <button type="button" class="sc-tempo-step" id="sc-up" aria-label="Increase tempo by 1 BPM">+</button>
+          <input type="range" id="sc-tempo-slider" aria-label="Tempo slider" min="20" max="300" step="1" value="80">
+        </div>
+        <div class="sc-modes" role="group" aria-label="Playback mode">
+          <button type="button" id="sc-all" class="sc-mode" aria-pressed="true">Standard · 20×</button>
+          <button type="button" id="sc-loop" class="sc-mode" aria-pressed="false">Loop selected</button>
+        </div>
+        <button type="button" class="sc-next-button" id="sc-next-exercise">Next Exercise →</button>
+        <div class="sc-toggles">
+          <div class="sc-metronome" role="group" aria-label="Metronome subdivision">
+            <span class="sc-control-label">Metronome</span>
+            <button type="button" data-frequency="0" aria-pressed="true">OFF</button>
+            <button type="button" data-frequency="4" aria-pressed="false">4th</button>
+            <button type="button" data-frequency="8" aria-pressed="false">8th</button>
+          </div>
+          <label><input id="sc-solo" type="checkbox"> Solo</label>
+          <label><input id="sc-count-in" type="checkbox"> Count-in</label>
+          <label><input id="sc-speed-up" type="checkbox"> Auto speed up</label>
+          <button type="button" id="sc-speed-settings" class="sc-speed-settings" hidden>Settings</button>
+          <button type="button" id="sc-music" class="sc-speed-settings" aria-haspopup="dialog" aria-pressed="false">Music</button>
+        </div>
+      </div>
+      <p class="sc-status" id="sc-status" role="status">Loading the original drum soundfont…</p>
+      <div class="sc-current">
+        <div class="sc-current-heading">
+          <div>
+            <h2 id="sc-exercise">Exercise 1</h2>
+            <div class="sc-highest" id="sc-highest">Highest BPM: —</div>
+          </div>
+          <div class="sc-repeat">
+            <p class="sc-label">Repetition</p>
+            <strong id="sc-repeat">1 / 20</strong>
+          </div>
+        </div>
+        <div id="sc-current-score" class="sc-current-score"></div>
+        <div id="sc-countdown" class="sc-countdown" aria-live="polite"></div>
+      </div>
+      <div class="sc-next" id="sc-next">
+        <div class="sc-next-heading"><strong id="sc-next-title"></strong><span class="sc-highest" id="sc-next-highest"></span></div>
+        <div id="sc-next-score" class="sc-next-score"></div>
+      </div>
+    </section>
+    <details class="sc-exercises" id="sc-exercises">
+      <summary>Exercises <span>12 exercises</span></summary>
+      <div id="sc-library" class="sc-library"><div id="sc-left" class="sc-column"></div><div id="sc-right" class="sc-column"></div></div>
+      <p class="sc-credit">Practice exercises converted from the supplied page 4 of Miloš Veselý’s <em>Akcenty pro soupravu bicích nástrojů</em>.</p>
+    </details>
+  </main>
+  <footer class="sc-footer">Total Play Time: <span id="sc-elapsed" class="sc-stat">0:00</span> notes: <span id="sc-total-notes" class="sc-stat">0</span></footer>
+  <dialog id="sc-speed-dialog" aria-labelledby="sc-speed-title">
+    <form method="dialog" class="sc-speed-form">
+      <h2 id="sc-speed-title">Auto speed up</h2>
+      <label class="sc-speed-number">Increase BPM by <input id="sc-speed-amount" type="number" min="1" max="100" step="1" value="5"></label>
+      <p class="sc-speed-help">Standard: after all 12 exercises. Loop Selected: after each 20 repetitions.</p>
+      <button value="done" class="sc-play">Done</button>
+    </form>
+  </dialog>
+  <script type="module" src="./js/stick_control.js?v=50"></script>
+</body>
+</html>

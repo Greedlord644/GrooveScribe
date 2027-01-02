@@ -1,3 +1,4 @@
+import { ACCENTS_SIXTEENTHS_SCOPE } from './akcenty_data.js?v=3';
 import { normalizeGrooveVolume, effectiveGrooveVolumes, createGrooveVolume, changeGrooveVolume, grooveMixerTarget, sameGrooveMixerTarget } from './groove_volume.js?v=2';
 import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=7';
 import {LADDER_ACHIEVEMENT_SCOPE, createLadderSongAchievements, createLadderToast, ladderBackingSample, waitForNearLadderClear} from './ladder_achievements.js?v=1';
@@ -209,7 +210,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   const status = $('backing-status'), enabled = $('backing-enable');
   const filterKey = 'groovescribe.songFilters.v1.' + songFilterScope;
   let songFilters = null;
-  if (['stick','akcenty',LADDER_ACHIEVEMENT_SCOPE].includes(songFilterScope)) {
+  if (['stick','akcenty',ACCENTS_SIXTEENTHS_SCOPE,LADDER_ACHIEVEMENT_SCOPE].includes(songFilterScope)) {
     try { songFilters = normalizeSongFilters(JSON.parse(localStorage.getItem(filterKey) || '{}')); }
     catch { songFilters = normalizeSongFilters(null); }
   }
