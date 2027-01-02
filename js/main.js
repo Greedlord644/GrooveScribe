@@ -10,14 +10,14 @@ import { installBackup } from './backup_ui.js?v=3';
 // re-exposes the public API on window for the inline HTML onclick handlers, and
 // builds the same dynamic DOM into placeholder containers after parse.
 
-import { GrooveWriter } from './groove_writer.js?v=13';
-import { GrooveUtils } from './groove_utils.js?v=10';
+import { GrooveWriter } from './groove_writer.js?v=14';
+import { GrooveUtils } from './groove_utils.js?v=11';
 import { grooves } from './grooves.js';
-import { installGroovePractice } from './groove_practice.js?v=3';
-import { installGrooveBacking } from './backing_ui.js?v=31';
+import { installGroovePractice } from './groove_practice.js?v=4';
+import { installGrooveBacking } from './backing_ui.js?v=32';
 import { installExercises } from './exercises.js?v=3';
 import { isLadderPage, ladderPageQuery, LADDER_PAGE, installLadderView } from './subdivision_ladder.js?v=1';
-import { installPersonalGrooves } from './personal_grooves.js?v=12';
+import { installPersonalGrooves } from './personal_grooves.js?v=13';
 
 installCheckboxLabels();
 

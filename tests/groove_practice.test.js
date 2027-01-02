@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PracticeTimer, formatTime } from '../js/groove_practice.js';
+import { PracticeTimer, formatTime, gridScrollForProgress } from '../js/groove_practice.js';
 
 describe('timed groove practice', () => {
   it('excludes count-in, including a long count-in', () => {
@@ -84,5 +84,62 @@ describe('shared practice statistics', () => {
     timer.begin(.1, false);
     expect(timer.snapshot().totalSeconds).toBe(7);
     expect(timer.snapshot().seconds).toBe(0);
+  });
+});
+
+describe('finish the whole groove when a timed practice expires', () => {
+  it('continues tracking actual play time past the target, stops at a boundary, and excludes breaks', () => {
+    let now = 0;
+    const timer = new PracticeTimer(() => now);
+    timer.begin(.1, true);
+    now = 3000;
+    expect(timer.reachedTarget()).toBe(false);
+    timer.enterGroove();
+    now = 8999;
+    expect(timer.reachedTarget()).toBe(false);
+    now = 9000;
+    expect(timer.reachedTarget()).toBe(true);
+    timer.pause();
+    now += 90000;
+    expect(timer.reachedTarget()).toBe(false);
+    expect(timer.snapshot().seconds).toBe(6);
+    timer.resume();
+    now += 2000;
+    expect(timer.reachedTarget()).toBe(true);
+    expect(timer.snapshot()).toEqual({elapsed:8000, seconds:8, totalSeconds:8, remaining:0});
+    timer.stop();
+    now += 1000;
+    expect(timer.elapsed()).toBe(8000);
+    expect(timer.reachedTarget()).toBe(false);
+    timer.begin(.1, false);
+    expect(timer.snapshot().totalSeconds).toBe(8);
+  });
+  it('does not request a boundary stop for untimed playback', () => {
+    let now = 0;
+    const timer = new PracticeTimer(() => now);
+    timer.begin(0, false);
+    now = 120000;
+    expect(timer.reachedTarget()).toBe(false);
+  });
+});
+
+describe('fullscreen editor follows the current measure', () => {
+  const measures = Array.from({length: 4}, (_, i) => ({left: i * 800, width: 800}));
+  it('scrolls continuously with musical progress, clamps at the end and resets at the wrap', () => {
+    expect(gridScrollForProgress(measures, 0, 1500, 3200)).toBe(0);
+    expect(gridScrollForProgress(measures, .25, 1500, 3200)).toBe(425);
+    expect(gridScrollForProgress(measures, .5, 1500, 3200)).toBe(1225);
+    expect(gridScrollForProgress(measures, .75, 1500, 3200)).toBe(1700);
+    expect(gridScrollForProgress(measures, 1, 1500, 3200)).toBe(1700);
+    expect(gridScrollForProgress(measures, 0, 1500, 3200)).toBe(0);
+  });
+  it('does not move the grid for short grooves or a grid which already fits', () => {
+    expect(gridScrollForProgress(measures.slice(0,2), .75, 1000, 1600)).toBe(0);
+    expect(gridScrollForProgress(measures, .8, 3200, 3200)).toBe(0);
+    expect(gridScrollForProgress(measures, .8, 0, 3200)).toBe(0);
+  });
+  it('respects actual bar widths and can follow inside a very wide measure', () => {
+    const varied = [{left:0,width:500},{left:500,width:1000},{left:1500,width:800}];
+    expect(gridScrollForProgress(varied, .5, 400, 2300)).toBe(900);
   });
 });

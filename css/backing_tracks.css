@@ -232,3 +232,8 @@
 .backing-picker-filters input { accent-color:#387957; margin:0; }
 .backing-picker-empty { padding:12px 10px; color:#666; font-size:13px; }
 .backing-picker-option[hidden],.backing-picker-group[hidden],.backing-picker-empty[hidden] { display:none !important; }
+
+.groove-volume-scope { margin: 8px 0 12px; }
+.groove-volume-scope .backing-help { margin: 4px 0 0; }
+.groove-volume-scope input:disabled { cursor: not-allowed; }
+.groove-volume-scope .backing-enable { margin-bottom: 0; }

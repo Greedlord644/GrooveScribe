@@ -130,3 +130,24 @@ body.ladder-page #GrooveWriter { min-width: 0; min-height: 100vh; }
 
 /* Native audio tempos may have up to two decimal places. */
 #GrooveWriter .tempoTextField { width: 3.5em; }
+
+/* Only while focused and playing a groove with at least three measures.
+   Keep the original editor cells (no clones or duplicate IDs) in a single
+   horizontal strip so the audio clock can move the viewport through them. */
+.groove-follow-grid #musicalInput {
+  overflow-x: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  text-align: left;
+}
+.groove-follow-grid #musicalInput::-webkit-scrollbar { display: none; }
+.groove-follow-grid #measureContainer {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+}
+.groove-follow-grid #measureContainer > .staff-container {
+  flex: 0 0 auto;
+  margin-right: 0;
+}

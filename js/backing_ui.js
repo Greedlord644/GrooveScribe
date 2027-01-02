@@ -1,3 +1,4 @@
+import { normalizeGrooveVolume, effectiveGrooveVolumes, createGrooveVolume, changeGrooveVolume } from './groove_volume.js?v=1';
 import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=6';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
@@ -122,10 +123,15 @@ function mixerRow(channel, label, max = 100) {
     <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
   </div>`;
 }
-export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {}, onTrackSelected = () => {} }) {
+export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {}, onTrackSelected = () => {}, grooveVolumeStore = null }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key, scope);
   const isAkcenty = scope === 'akcenty';
+  const localVolumeControl = grooveVolumeStore ? `<div class="groove-volume-scope">
+    <label class="backing-enable"><input type="checkbox" data-groove-volume> Save volume for this groove only</label>
+    <p class="backing-help" data-groove-volume-status></p>
+  </div>` : '';
+  const grooveOverride = () => normalizeGrooveVolume(grooveVolumeStore?.get()?.volume);
   const rhythmMixer = mixerRow('drums', isAkcenty ? 'Drums (master)' : 'Drums') +
     (isAkcenty ? mixerRow('snareAccent', 'Snare Accent') + mixerRow('snareGhost', 'Ghost Notes', MAX_GHOST_GAIN * 100) : '') +
     mixerRow('click', 'Metronome');
@@ -179,6 +185,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
         <label>Saved loops <select id="backing-presets" aria-label="Saved loops"></select></label>
         <button type="button" id="backing-delete-preset" disabled title="Delete selected saved loop">Delete loop</button>
       </div>
+      ${localVolumeControl}
       <div class="backing-mixer">
         ${mixerRow('music', 'Music', MAX_MUSIC_GAIN * 100)}
         ${rhythmMixer}
@@ -193,6 +200,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   volumeDialog.setAttribute('aria-labelledby', 'volume-title');
   volumeDialog.innerHTML = `
     <div class="backing-heading"><h2 id="volume-title">Volume</h2><button type="button" class="backing-close" aria-label="Close">✕</button></div>
+    ${localVolumeControl}
     <div class="backing-mixer">${rhythmMixer}<button type="button" class="backing-reset-all">Reset volumes</button></div>
     <div class="backing-actions"><button type="button" class="backing-done">Done</button></div>`;
   document.body.append(dialog, volumeDialog);
@@ -215,7 +223,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
       info.hidden=!position;
       info.textContent=position ? 'Last pause: '+beatLabel(position.fromBeat)+' · Resume from: '+beatLabel(position.toBeat) : '';
     },
-    volumes: settings.volumes
+    volumes: effectiveGrooveVolumes(settings, grooveOverride())
   });
   const report = controller.report;
   const importError = message => { $('backing-import-error').textContent = message; };
@@ -229,7 +237,8 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   let importDraft=null, pendingImportGroup=null, importing=false, applying=false, importDetector=null;
   let mixerReady=false, importGroupTouched=false;
   function applyTrackVolume(){
-    controller.setVolume('music',selectedMusicVolume(settings));
+    settings.volumes.music = selectedMusicVolume(settings);
+    controller.setVolume('music', effectiveGrooveVolumes(settings, grooveOverride()).music);
     if(mixerReady)syncVolume('music');
   }
   async function commitTrack(next,source,grooveId=''){
@@ -456,27 +465,62 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     applyTrackVolume(); saveSettings(); buttonState();renderGroups(); void loadSelected(true);
   }
   const mixers = [dialog, volumeDialog];
+  const scopeBoxes = mixers.flatMap(modal => [...modal.querySelectorAll('[data-groove-volume]')]);
+  const scopeMessages = mixers.flatMap(modal => [...modal.querySelectorAll('[data-groove-volume-status]')]);
+  function syncScope(error = '') {
+    const item = grooveVolumeStore?.get();
+    const local = grooveOverride();
+    for (const box of scopeBoxes) { box.disabled = !item; box.checked = !!local; }
+    for (const message of scopeMessages) message.textContent = error || (!item
+      ? 'Save or load a groove to use individual volume settings.'
+      : local ? 'Saved for ' + item.name + '.' : 'Changes apply to all grooves without individual settings.');
+  }
+  function applyEffectiveVolumes() {
+    const levels = effectiveGrooveVolumes(settings, grooveOverride());
+    for (const [channel, level] of Object.entries(levels)) {
+      controller.setVolume(channel, level);
+      syncVolume(channel);
+    }
+    syncScope();
+  }
+  for (const box of scopeBoxes) box.addEventListener('change', () => {
+    const value = box.checked ? createGrooveVolume(settings) : null;
+    if (grooveVolumeStore.set(value)) applyEffectiveVolumes();
+    else syncScope('Could not save individual volume settings.');
+  });
+  if (grooveVolumeStore) window.addEventListener('gs:personal-groove-selection', applyEffectiveVolumes);
   const sliders = mixers.flatMap(modal => [...modal.querySelectorAll('[data-channel]')]);
   const numericFields = mixers.flatMap(modal => [...modal.querySelectorAll('[data-percent]')]);
   function syncVolume(channel, editing = null) {
-    const percent = String(Math.round(settings.volumes[channel] * 100));
+    const percent = String(Math.round(controller.volumes[channel] * 100));
     for (const slider of sliders.filter(el => el.dataset.channel === channel)) slider.value = percent;
     for (const field of numericFields.filter(el => el.dataset.percent === channel)) {
       if (field !== editing) field.value = percent;
     }
     if (volumeButton) {
-      const muted = settings.volumes.click === 0 && (settings.volumes.drums === 0 ||
-        (isAkcenty && settings.volumes.snareAccent === 0 && settings.volumes.snareGhost === 0));
+      const muted = controller.volumes.click === 0 && (controller.volumes.drums === 0 ||
+        (isAkcenty && controller.volumes.snareAccent === 0 && controller.volumes.snareGhost === 0));
       volumeButton.classList.toggle('volume-muted', muted);
-      volumeButton.title = 'Volume · Drums ' + Math.round(settings.volumes.drums * 100) + '% · Metronome ' + Math.round(settings.volumes.click * 100) + '%' +
-        (isAkcenty ? ' · Snare Accent ' + Math.round(settings.volumes.snareAccent * 100) + '% · Ghost Notes ' + Math.round(settings.volumes.snareGhost * 100) + '%' : '');
+      volumeButton.title = 'Volume · Drums ' + Math.round(controller.volumes.drums * 100) + '% · Metronome ' + Math.round(controller.volumes.click * 100) + '%' +
+        (isAkcenty ? ' · Snare Accent ' + Math.round(controller.volumes.snareAccent * 100) + '% · Ghost Notes ' + Math.round(controller.volumes.snareGhost * 100) + '%' : '');
     }
   }
   function applyPercent(channel, value, editing = null) {
-    controller.setVolume(channel, Math.round(value) / 100);
-    if(channel==='music')rememberMusicVolume(settings,settings.volumes.music);
+    const level = clampVolume(channel, Math.round(value) / 100);
+    const local = grooveOverride();
+    if (local) {
+      if (!grooveVolumeStore.set(changeGrooveVolume(local, channel, level, settings.track))) {
+        syncVolume(channel);
+        syncScope('Could not save individual volume settings.');
+        return;
+      }
+    } else {
+      settings.volumes[channel] = level;
+      if (channel === 'music') rememberMusicVolume(settings, level);
+      saveSettings();
+    }
+    controller.setVolume(channel, level);
     syncVolume(channel, editing);
-    saveSettings();
   }
   for (const input of sliders) {
     input.addEventListener('input', () => applyPercent(input.dataset.channel, Number(input.value)));
@@ -507,7 +551,7 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
     });
   }
   mixerReady=true;
-  for (const channel of Object.keys(settings.volumes)) syncVolume(channel);
+  applyEffectiveVolumes();
   const form = $('backing-import'), fileInput = $('backing-file'), nameInput = $('backing-name');
   function syncImportGroupName(){
     const isNew=$('backing-import-group').value===NEW_IMPORT_GROUP;
@@ -671,6 +715,7 @@ export function installGrooveBacking(writer) {
   document.getElementById('tempoAndProgress' + utils.grooveUtilsUniqueIndex)?.before(volumeButton);
   const { controller, prepareTempo } = installBackingTracks({
     volumeButton,
+    grooveVolumeStore: document.body.classList.contains('ladder-page') ? null : writer.personalGrooveVolume,
     button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), setPracticeTempo: bpm => utils.setTempo(bpm), scope: 'groove',
     pausePractice: () => { if (utils.isPlaying()) utils.pauseMIDI_playback(); },
     onLoopChanged: () => { clock.begin(true); controller.stop(); }

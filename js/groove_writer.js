@@ -25,7 +25,7 @@
 // GrooveUtils and the drum-notation / MIDI constants come from groove_utils.js.
 // Vendored libraries (Midi, MIDI, Pablo, ShareButton) remain window globals
 // provided by the classic <script> tags loaded before this module.
-import { GrooveUtils } from './groove_utils.js?v=10';
+import { GrooveUtils } from './groove_utils.js?v=11';
 import {
   constant_ABC_HH_Accent,
   constant_ABC_HH_Close,

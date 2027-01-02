@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Groove customization verification</title>
+<link rel="stylesheet" href="../css/groove_writer_orange.css">
+<link rel="stylesheet" href="../css/groove_practice.css?v=9">
+<link rel="stylesheet" href="../css/backing_tracks.css?v=16">
+<link rel="stylesheet" href="../css/personal_grooves.css">
+<style>
+  #verification { background: white; color: #222; padding: 14px; position: relative; z-index: 9999; }
+  #verification pre { white-space: pre-wrap; }
+  #grooveListWrapper[hidden] {display:none!important}
+  #grooveListWrapper:not([hidden]) {display:block}
+  #GrooveWriter {margin-top: 20px}
+</style>
+<section id="verification">
+  <h1>Groove customization verification</h1>
+  <p>Runs the actual mixer, personal groove library, MIDI player and fullscreen grid using isolated in-memory test data and silent MIDI events. No saved grooves, tracks, backup or preferences are read or modified.</p>
+  <button id="run">Run verification</button><pre id="results" role="status">Ready</pre>
+</section>
+<div id="GrooveWriter">
+  <div id="grooveListWrapper" hidden></div>
+  <div><button id="grooveVolume">Volume</button><button id="grooveMusic">Music</button><button id="grooveTime">Time</button></div>
+  <div id="RightHandContent"><div class="Printable"><div id="sheetMusicDiv" style="height:100px;background:white"></div></div><div class="nonPrintable">
+  <div id="musicalInput"><div id="measureContainer"></div></div>
+  <div id="totalPlayTime"></div><div id="timedPlayTime"><span id="timedElapsed"></span>/<span id="timedTarget"></span><span id="timedRemaining"></span></div>
+  <input id="showLegend" type="checkbox"><input id="tuneTitle">
+  </div></div>
+</div>
+<dialog id="grooveTimeDialog"><form id="grooveTimeForm"><input type="number" id="grooveMinutes" min=".1" max="600" step=".1"><button type="submit">Set time</button><button type="button" id="grooveTimeOff">Turn off</button><button type="button" id="grooveTimeCancel">Cancel</button></form></dialog>
+<script>var MIDI={lang:'WebAudioAPI',Player:{ctx:new AudioContext()},channels:Array.from({length:16},()=>({mute:false})),noteOn(){},noteOff(){}};</script>
+<script src="../MIDI.js/js/MIDI/Player.js?v=5"></script><script src="../MIDI.js/inc/jasmid/stream.js"></script><script src="../MIDI.js/inc/jasmid/midifile.js"></script><script src="../MIDI.js/inc/jasmid/replayer.js"></script><script src="../js/jsmidgen.js"></script>
+<script type="module" src="groove_customization_browser.js"></script>
+</html>

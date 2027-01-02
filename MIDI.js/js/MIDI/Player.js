@@ -160,6 +160,13 @@ var getContext = function() {
 function clock() {
     return webAudio() ? getContext().currentTime : performance.now() / 1000;
 }
+// Audio-clock progress also advances during silent measures or rests, rather
+// than relying on the last dispatched note. It naturally returns to zero on
+// every loop and uses the new origin after a pause or tempo change.
+root.getPlaybackProgress = function () {
+    var position = session && root.playing ? (clock() - session.origin) * 1000 : root.currentTime;
+    return root.endTime > 0 ? Math.max(0, Math.min(1, position / root.endTime)) : 0;
+};
 function active(s) {
     return session === s && root.playing;
 }

@@ -6,6 +6,7 @@ import { readBackingLinks, unlinkBacking } from './backing_links.js?v=1';
 import { protectMenuSelection } from './menu_selection_guard.js?v=1';
 
 const STORAGE_KEY = 'groovescribe.personalGrooves.v1';
+const RELOAD_KEY = 'groovescribe.activeGroove.v1';
 const makeId = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 const now = () => new Date().toISOString();
 const sameName = (a,b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
@@ -82,6 +83,23 @@ export function installPersonalGrooves(writer, builtIns) {
       return false;
     }
   }
+  function activeChanged() {
+    window.dispatchEvent(new CustomEvent('gs:personal-groove-selection'));
+  }
+  // Volume changes persist in the same item as the groove, without touching
+  // its musical snapshot, update/undo history, group membership, or dates.
+  writer.personalGrooveVolume = {
+    get: () => library.items.find(item => item.id === loadedId) || null,
+    set: volume => {
+      read();
+      const item = library.items.find(entry => entry.id === loadedId);
+      if (!storageOK || !item) return false;
+      const next = {...item};
+      if (volume === null) delete next.volume;
+      else next.volume = volume;
+      return replaceItem(next, '');
+    },
+  };
   function replaceItem(item, message) {
     return save({...library, items: library.items.map(entry => entry.id === item.id ? item : entry)}, message);
   }
@@ -116,6 +134,7 @@ export function installPersonalGrooves(writer, builtIns) {
       writer.loadNewGroove(item.query);
       loadedId = item.id;
       input.value = item.name;
+      activeChanged();
       window.dispatchEvent(new CustomEvent('gs:personal-groove-loaded',{detail:{id:item.id}}));
       if (closeAfter) {
         close();
@@ -232,7 +251,7 @@ export function installPersonalGrooves(writer, builtIns) {
       if (!window.confirm('Delete "' + item.name + '" from My Grooves and all groups?')) return;
       if (save(deleteGroove(library, item.id), 'Groove deleted.')) {
         try{unlinkBacking(item.id);}catch{}
-        if (loadedId === item.id) loadedId = null;
+        if (loadedId === item.id) { loadedId = null; activeChanged(); }
         render();
       }
     }, 'Delete ' + item.name);
@@ -404,6 +423,7 @@ export function installPersonalGrooves(writer, builtIns) {
     const item = {id: makeId(), name, ...snapshot(), createdAt, updatedAt: createdAt};
     if (save(saveNewGroove(library, item, groupId), group ? 'Groove saved to ' + groupPath(library.groups, group) + '.' : 'Groove saved.')) {
       loadedId = item.id;
+      activeChanged();
       if (group) openGroupPath(group.id);
       render();
     }
@@ -413,10 +433,28 @@ export function installPersonalGrooves(writer, builtIns) {
   menu.addEventListener('click', event => {
     event.stopPropagation();
     if (event.target.closest('.pg-original .grooveListLI')) {
-      loadedId = null; input.value = ''; close();
+      loadedId = null; input.value = ''; activeChanged(); close();
     }
   });
-  window.addEventListener('gs:exercise-loaded',()=>{loadedId=null;input.value='';});
+  window.addEventListener('gs:exercise-loaded',()=>{loadedId=null;input.value='';activeChanged();});
+  // A refresh of this editor should keep the selected personal groove (and
+  // unsaved edits), but opening a different share URL must not inherit it.
+  read();
+  try {
+    const marker = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || 'null');
+    const navigation = performance.getEntriesByType('navigation')[0];
+    if (navigation?.type === 'reload' && marker?.query === window.location.search &&
+        !document.body.classList.contains('ladder-page') && library.items.some(item => item.id === marker.id)) loadedId = marker.id;
+  } catch {}
+  window.addEventListener('pagehide', () => {
+    try {
+      if (loadedId) sessionStorage.setItem(RELOAD_KEY, JSON.stringify({id: loadedId, query: window.location.search}));
+      else sessionStorage.removeItem(RELOAD_KEY);
+    } catch {}
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === STORAGE_KEY || event.key === null) { read(); activeChanged(); }
+  });
   const originalOpen = writer.groovesAnchorClick;
   writer.groovesAnchorClick = function(event) {
     if (writer.myGrooveUtils.visible_context_menu === menu) { close(); return; }

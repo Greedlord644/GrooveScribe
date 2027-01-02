@@ -37,7 +37,11 @@ export class PracticeTimer {
   elapsed(at = this.now()) {
     const elapsed = this.elapsedBeforePause +
       (this.startedAt === null ? 0 : Math.max(0, at - this.startedAt));
-    return this.duration > 0 ? Math.min(this.duration, elapsed) : elapsed;
+    return elapsed;
+  }
+  reachedTarget() {
+    return this.active && !this.inCountIn && this.startedAt !== null &&
+      this.duration > 0 && this.elapsed() >= this.duration;
   }
   remaining() {
     return Math.max(0, this.duration - this.elapsed());
@@ -78,6 +82,17 @@ function isFullscreen() {
   return exactViewport || fillsScreen;
 }
 
+// Keep the current position near the left quarter of the viewport, with room
+// for upcoming beats. Clamp to the available content, including very wide bars.
+export function gridScrollForProgress(measures, progress, viewportWidth, scrollWidth) {
+  if (measures.length <= 2 || viewportWidth <= 0) return 0;
+  const phase = Math.max(0, Math.min(1, Number(progress) || 0)) * measures.length;
+  const index = Math.min(measures.length - 1, Math.floor(phase));
+  const measure = measures[index];
+  const x = measure.left + (phase - index) * measure.width;
+  return Math.max(0, Math.min(scrollWidth - viewportWidth, x - viewportWidth * .25));
+}
+
 export function installGroovePractice(writer) {
   const $ = (id) => document.getElementById(id);
   const utils = writer.myGrooveUtils;
@@ -93,7 +108,34 @@ export function installGroovePractice(writer) {
   let lastMinutes = 15;
   let playing = false;
   let interval = null;
-  let deadline = null;
+  const grid = $('musicalInput');
+  const measureContainer = $('measureContainer');
+  let followFrame = null;
+  let priorGridScroll = 0;
+  let layout = null;
+  function followGrid() {
+    followFrame = null;
+    if (!document.body.classList.contains('groove-follow-grid')) return;
+    if (!layout) {
+      const firstLeft = measureContainer.getBoundingClientRect().left;
+      layout = [...measureContainer.querySelectorAll(':scope > .staff-container')].map(measure => {
+        const rect = measure.getBoundingClientRect();
+        return {left: rect.left - firstLeft, width: rect.width};
+      });
+    }
+    const position = globalThis.MIDI?.Player?.getPlaybackProgress?.() ?? 0;
+    grid.scrollLeft = gridScrollForProgress(layout, utils.practiceCountIn ? 0 : position, grid.clientWidth, grid.scrollWidth);
+    followFrame = requestAnimationFrame(followGrid);
+  }
+  function stopFollowing() {
+    if (followFrame !== null) cancelAnimationFrame(followFrame);
+    followFrame = null;
+    layout = null;
+    if (document.body.classList.contains('groove-follow-grid')) {
+      document.body.classList.remove('groove-follow-grid');
+      grid.scrollLeft = priorGridScroll;
+    }
+  }
   try {
     const saved = Number(localStorage.getItem(storageKey));
     if (saved >= .1 && saved <= 600) configuredMinutes = saved;
@@ -135,27 +177,30 @@ export function installGroovePractice(writer) {
   }
   function stopClocks() {
     clearInterval(interval);
-    clearTimeout(deadline);
-    interval = deadline = null;
+    interval = null;
   }
   function checkTime() {
-    const snapshot = renderTime();
-    if (timer.duration > 0 && timer.active && !timer.inCountIn && timer.startedAt !== null && snapshot.remaining <= 0) {
-      // Stop through the real player: audio, looping, note highlights and the
-      // play icon all stop together. Keep the aggregate legacy statistics.
-      utils.stopMIDI_playback();
-    }
+    renderTime(); // The actual MIDI boundary, not a timer callback, stops playback.
   }
   function armClocks() {
     stopClocks();
     if (!timer.active || timer.inCountIn || timer.startedAt === null) return;
     interval = setInterval(checkTime, 100);
-    if (timer.duration > 0) deadline = setTimeout(checkTime, timer.remaining());
+
   }
   function syncFocusMode() {
     const focus = isFullscreen() && playing;
     const wasFocused = document.body.classList.contains('groove-focus-mode');
     document.body.classList.toggle('groove-focus-mode', focus);
+    const follow = focus && !document.body.classList.contains('ladder-page') && writer.numberOfMeasures() > 2;
+    if (follow) {
+      if (!document.body.classList.contains('groove-follow-grid')) {
+        priorGridScroll = grid.scrollLeft;
+        document.body.classList.add('groove-follow-grid');
+      }
+      layout = null; // resize/fullscreen alters the measure widths.
+      if (followFrame === null) followFrame = requestAnimationFrame(followGrid);
+    } else stopFollowing();
     if (focus !== wasFocused) {
       if (focus) {
         document.activeElement?.blur?.();
@@ -210,6 +255,7 @@ export function installGroovePractice(writer) {
   // track; only the real groove track's start begins the practice clock.
   utils.practiceOwnsStats = true;
   utils.practiceShouldRepeat = () => configuredMinutes > 0;
+  utils.practiceShouldFinishAtBoundary = () => timer.reachedTarget();
   utils.practiceTrackStarted = (fresh) => {
     if (fresh) timer.begin(configuredMinutes, !!utils.practiceCountIn);
     else if (!utils.practiceCountIn) timer.enterGroove();
@@ -248,8 +294,7 @@ export function installGroovePractice(writer) {
     renderSetting();
     syncFocusMode();
   });
-  // When the tab resumes, re-evaluate the monotonic deadline rather than
-  // relying on the number of background interval callbacks.
+  // Refresh counters immediately when returning to the tab.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkTime(); });
   renderSetting();
   syncFocusMode();

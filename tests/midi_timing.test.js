@@ -273,3 +273,21 @@ describe('jitter-resistant audio scheduling',()=>{
     expect(stops).toEqual([100.3]);
   });
 });
+
+describe('practice boundary and scrolling clock', () => {
+  it('provides continuous progress between note events and resets on the groove wrap', () => {
+    const r=playerRuntime({start:200});
+    const file=build(r.runtime,{frequency:0,steps:[48,48,48,48]});
+    r.player.replayer=new r.runtime.Replayer(file,1);
+    r.player.loop(true);r.player.start();
+    expect(r.player.getPlaybackProgress()).toBe(0);
+    const origin=r.batches[0].when, duration=r.player.endTime/1000;
+    r.run(origin+duration*.5);
+    r.advance(origin+duration*.5-r.now());
+    expect(r.player.getPlaybackProgress()).toBeCloseTo(.5,5);
+    r.run(origin+duration+.01);
+    expect(r.player.getPlaybackProgress()).toBeLessThan(.02);
+    r.player.stop();
+    expect(r.player.getPlaybackProgress()).toBe(0);
+  });
+});

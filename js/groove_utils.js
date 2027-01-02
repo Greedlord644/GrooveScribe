@@ -1271,6 +1271,13 @@ function GrooveUtils() {
     }
     if (data.now == data.end) {
       // at the end of a song
+      // Timed practice stops only on the end of the actual groove (never the
+      // temporary count-in), even when the ordinary Repeat toggle is enabled.
+      if (!countIn && root.practiceShouldFinishAtBoundary?.()) {
+        global_total_midi_repeats++;
+        root.stopMIDI_playback();
+        return;
+      }
       root.midiEventCallbacks.notePlaying(root.midiEventCallbacks.classRoot, 'complete', 1);
 
       if (countIn || root.shouldMIDIRepeat || root.practiceShouldRepeat?.()) {
