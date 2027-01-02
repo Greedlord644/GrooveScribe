@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PracticeTimer, formatTime, gridScrollForProgress } from '../js/groove_practice.js';
+import { PracticeTimer, formatTime, gridScrollForProgress, normalizePracticeMinutes, shiftPracticeMinutes } from '../js/groove_practice.js';
 
 describe('timed groove practice', () => {
   it('excludes count-in, including a long count-in', () => {
@@ -200,5 +200,23 @@ describe('fullscreen editor follows the current measure', () => {
   it('respects actual bar widths and can follow inside a very wide measure', () => {
     const varied = [{left:0,width:500},{left:500,width:1000},{left:1500,width:800}];
     expect(gridScrollForProgress(varied, .5, 400, 2300)).toBe(900);
+  });
+});
+
+describe('whole-minute practice settings', () => {
+  it('migrates fractional preferences, preserves Time off and clamps the range', () => {
+    expect(normalizePracticeMinutes('0')).toBe(0);
+    expect(normalizePracticeMinutes(null, 15)).toBe(15);
+    expect(normalizePracticeMinutes('0.1')).toBe(1);
+    expect(normalizePracticeMinutes('5.8')).toBe(6);
+    expect(normalizePracticeMinutes('601')).toBe(600);
+    expect(normalizePracticeMinutes('not a number',15)).toBe(15);
+  });
+  it('adjusts by five or ten minutes without falling outside 1–600', () => {
+    expect(shiftPracticeMinutes('15',5)).toBe(20);
+    expect(shiftPracticeMinutes('20',-10)).toBe(10);
+    expect(shiftPracticeMinutes('4',-5)).toBe(1);
+    expect(shiftPracticeMinutes('598',10)).toBe(600);
+    expect(shiftPracticeMinutes('',-5,15)).toBe(10);
   });
 });

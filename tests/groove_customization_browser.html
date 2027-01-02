@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Groove customization verification</title>
 <link rel="stylesheet" href="../css/groove_writer_orange.css">
-<link rel="stylesheet" href="../css/groove_practice.css?v=9">
+<link rel="stylesheet" href="../css/groove_practice.css?v=10">
 <link rel="stylesheet" href="../css/backing_tracks.css?v=16">
 <link rel="stylesheet" href="../css/personal_grooves.css">
 <style>
@@ -25,8 +25,8 @@
   <input id="showLegend" type="checkbox"><input id="tuneTitle">
   </div></div>
 </div>
-<dialog id="grooveTimeDialog"><form id="grooveTimeForm"><input type="number" id="grooveMinutes" min=".1" max="600" step=".1"><button type="submit">Set time</button><button type="button" id="grooveTimeOff">Turn off</button><button type="button" id="grooveTimeCancel">Cancel</button></form></dialog>
+<dialog id="grooveTimeDialog"><form id="grooveTimeForm"><input type="number" id="grooveMinutes" min="1" max="600" step="1"><div class="practice-time-steps"><button type="button" data-practice-minutes="-10">−10</button><button type="button" data-practice-minutes="-5">−5</button><button type="button" data-practice-minutes="5">+5</button><button type="button" data-practice-minutes="10">+10</button></div><button type="submit">Set time</button><button type="button" id="grooveTimeOff">Turn off</button><button type="button" id="grooveTimeCancel">Cancel</button></form></dialog>
 <script>var MIDI={lang:'WebAudioAPI',Player:{ctx:new AudioContext()},channels:Array.from({length:16},()=>({mute:false})),noteOn(){},noteOff(){}};</script>
 <script src="../MIDI.js/js/MIDI/Player.js?v=5"></script><script src="../MIDI.js/inc/jasmid/stream.js"></script><script src="../MIDI.js/inc/jasmid/midifile.js"></script><script src="../MIDI.js/inc/jasmid/replayer.js"></script><script src="../js/jsmidgen.js"></script>
-<script type="module" src="groove_customization_browser.js?v=4"></script>
+<script type="module" src="groove_customization_browser.js?v=5"></script>
 </html>

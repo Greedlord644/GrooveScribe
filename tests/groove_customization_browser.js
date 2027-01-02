@@ -1,7 +1,7 @@
 import {GrooveUtils} from '../js/groove_utils.js?v=11';
-import {installGroovePractice} from '../js/groove_practice.js?v=5';
+import {installGroovePractice, PracticeTimer} from '../js/groove_practice.js?v=6';
 import {installPersonalGrooves} from '../js/personal_grooves.js?v=14';
-import {installBackingTracks} from '../js/backing_ui.js?v=33';
+import {installBackingTracks} from '../js/backing_ui.js?v=34';
 import {buildStaffContainerHTML} from '../js/viewHtml.js';
 const $=id=>document.getElementById(id);
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
@@ -33,7 +33,10 @@ utils.midiEventCallbacks.loadMidiDataEvent=(root,fresh)=>{
   if(fresh)utils.midiNoteHasChanged();else utils.midiResetNoteHasChanged();
   utils.loadMIDIFromURL('data:audio/midi;base64,'+btoa(f.toBytes()));
 };
-installGroovePractice(writer);
+// Keep the real one-minute UI and the real MIDI/audio clock. Advance only
+// the isolated practice timer by 54 seconds to test boundaries quickly.
+let timerOffset=0;
+installGroovePractice(writer,{timer:new PracticeTimer(()=>performance.now()+timerOffset)});
 const out=$('results'), volume=mixer.volumeDialog;
 const box=volume.querySelector('[data-groove-volume]'), drums=volume.querySelector('[data-percent="drums"]'), click=volume.querySelector('[data-percent="click"]');
 const input=(field,value)=>{field.value=String(value);field.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -126,7 +129,20 @@ $('run').addEventListener('click',async()=>{
     closeVolume();
     pass('Saved-groove mixer isolation: 70% vs global 65%/82%, delayed blur/change, resets, separate grooves and storage refresh');
 
-    $('grooveTime').click();$('grooveMinutes').value='0.1';$('grooveTimeForm').requestSubmit();
+    $('grooveTime').click();
+    const minutes=$('grooveMinutes'), step=delta=>$('grooveTimeDialog').querySelector('[data-practice-minutes="'+delta+'"]').click();
+    assert(minutes.value==='15'&&minutes.step==='1','Expected whole-minute defaults');
+    step(5);assert(minutes.value==='20','+5 failed');
+    step(10);assert(minutes.value==='30','+10 failed');
+    step(-5);assert(minutes.value==='25','−5 failed');
+    step(-10);assert(minutes.value==='15','−10 failed');
+    minutes.stepUp();assert(minutes.value==='16','Native arrow step was not one minute');
+    minutes.value='3';step(-5);assert(minutes.value==='1','Minimum minute clamp failed');
+    minutes.value='598';step(10);assert(minutes.value==='600','Maximum minute clamp failed');
+    minutes.value='2.5';assert(!minutes.checkValidity(),'Fractional minute value accepted');
+    minutes.value='1';$('grooveTimeForm').requestSubmit();
+    assert(localStorage.getItem('groovescribe.practiceMinutes.v1')==='1','Whole minute not persisted');
+    pass('Practice time supports integer minutes, native arrows and all four quick adjustments');
     // At 240 BPM a four-bar groove lasts four seconds. The six-second
     // target must finish the full second round, following a one-second count-in.
     let simulatedFullscreen = false;
@@ -143,26 +159,27 @@ $('run').addEventListener('click',async()=>{
     await waitFor(()=>document.body.classList.contains('groove-follow-grid'));
     assert($('musicalInput').scrollWidth>$('musicalInput').clientWidth,'Four-bar test grid must overflow the viewport');
     assert($('musicalInput').scrollLeft===0,'Grid must start at the beginning');
+    await waitFor(()=>!utils.practiceCountIn);timerOffset+=54000;
     await waitFor(()=>$('musicalInput').scrollLeft>100);
     pass('Fullscreen grid advances during playback');
     await waitFor(()=>$('timedRemaining').textContent==='0:00');
     assert(MIDI.Player.playing,'Timer stopped before the complete groove boundary');
     await waitFor(()=>!MIDI.Player.playing);
-    assert($('timedElapsed').textContent==='0:08','Expected eight seconds, excluding count-in; got '+$('timedElapsed').textContent);
+    assert($('timedElapsed').textContent==='1:02','Expected 54 simulated seconds + eight real seconds, excluding count-in; got '+$('timedElapsed').textContent);
     assert(!document.body.classList.contains('groove-follow-grid'),'Grid did not leave follow mode');
-    assert($('totalPlayTime').textContent.includes('0:08'),'Total time did not count the entire overrun');
+    assert($('totalPlayTime').textContent.includes('1:02'),'Total time did not count the entire overrun');
     pass('Timed playback finishes the full second groove, excluding count-in');
     if(document.fullscreenElement) await document.exitFullscreen();
     // At 164 BPM this same four-bar cycle ends at ~5.85 seconds.
     // The target is six seconds but should not force another 5.85-second repeat.
     testTempo=164;
     utils.startMIDI_playback();
-    await waitFor(()=>!utils.practiceCountIn);
+    await waitFor(()=>!utils.practiceCountIn);timerOffset+=54000;
     await waitFor(()=>!MIDI.Player.playing,8000);
     assert($('timedRemaining').textContent==='0:00','Close boundary must mark the timer complete');
-    assert(['0:05','0:06'].includes($('timedElapsed').textContent),'Timer unexpectedly played another groove: '+$('timedElapsed').textContent);
+    assert(['0:59','1:00'].includes($('timedElapsed').textContent),'Timer unexpectedly played another groove: '+$('timedElapsed').textContent);
     pass('Timed playback stops at the near-target full groove boundary');
-    out.textContent='4/4 browser checks passed.' +(simulatedFullscreen?' (Fullscreen layout tested with simulated detection.)':'')+'\n'+passed.join('\n');
+    out.textContent='5/5 browser checks passed.' +(simulatedFullscreen?' (Fullscreen layout tested with simulated detection.)':'')+'\n'+passed.join('\n');
   }catch(error){
     utils.stopMIDI_playback();if(document.fullscreenElement)await document.exitFullscreen();
     out.textContent=passed.join('\n')+'\nFAIL '+error.message;

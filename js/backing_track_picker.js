@@ -38,11 +38,14 @@ export function trackMatchesSongFilters(achievement, filters) {
     !(filters?.hidePerfect && achievement?.perfect === true) &&
     (!filters?.showInProgress || isSongInProgress(achievement));
 }
-export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievement=()=>null,songFilters=null,onFiltersChanged=()=>{}}) {
+const songFilterOptions = [['hideCompleted','Hide completed songs'],['hidePerfect','Hide songs with perfect time'],['showInProgress','Show songs in progress']];
+export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievement=()=>null,songFilters=null,filterKeys=null,onFiltersChanged=()=>{}}) {
   let sections=[],groups=[],selected='',emptyLabel='Loading tracks…';
   let disabled=true,emptyMessage=null;
   const hasFilters=songFilters!==null;
+  const filterOptions = songFilterOptions.filter(([key]) => !filterKeys || filterKeys.includes(key));
   let filters=normalizeSongFilters(songFilters);
+  for (const [key] of songFilterOptions) if (!filterOptions.some(([allowed]) => allowed === key)) filters[key]=false;
   const close=(focus=false)=>{
     panel.hidden=true;trigger.setAttribute('aria-expanded','false');
     if(focus&&!trigger.disabled)trigger.focus();
@@ -87,7 +90,7 @@ export function createTrackPicker({root,trigger,panel,label,onSelect,getAchievem
     if(hasFilters){
       const controls=document.createElement('div');controls.className='backing-picker-filters';
       controls.setAttribute('role','group');controls.setAttribute('aria-label','Song filters');
-      for(const [key,text] of [['hideCompleted','Hide completed songs'],['hidePerfect','Hide songs with perfect time'],['showInProgress','Show songs in progress']]){
+      for(const [key,text] of filterOptions){
         const row=document.createElement('label');
         const input=document.createElement('input');input.type='checkbox';input.checked=filters[key];
         input.dataset.songFilter=key;

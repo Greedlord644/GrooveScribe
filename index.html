@@ -27,7 +27,7 @@
 	    <link rel="stylesheet" type="text/css" href="css/groove_writer_orange.css">
 		<link rel="stylesheet" type="text/css" href="css/groove_display_orange.css">
 		<link rel="stylesheet" type="text/css" href="css/personal_grooves.css?v=7">
-		<link rel="stylesheet" type="text/css" href="css/groove_practice.css?v=9">
+		<link rel="stylesheet" type="text/css" href="css/groove_practice.css?v=10">
 		<link rel="stylesheet" type="text/css" href="css/backing_tracks.css?v=16">
 		<link href='https://fonts.googleapis.com/css?family=Lato:400,700,300' rel='stylesheet' type='text/css'>
 
@@ -464,8 +464,14 @@
       <form method="dialog" id="grooveTimeForm">
         <h2 id="grooveTimeTitle">Practice time</h2>
         <label for="grooveMinutes">Minutes</label>
-        <input id="grooveMinutes" type="number" min="0.1" max="600" step="0.1" value="15" required>
-        <p>Repeat for at least this duration, excluding count-in, then finish the current groove.</p>
+        <input id="grooveMinutes" type="number" min="1" max="600" step="1" inputmode="numeric" value="15" required>
+        <div class="practice-time-steps" aria-label="Adjust minutes">
+          <button type="button" data-practice-minutes="-10" aria-label="Subtract 10 minutes">−10</button>
+          <button type="button" data-practice-minutes="-5" aria-label="Subtract 5 minutes">−5</button>
+          <button type="button" data-practice-minutes="5" aria-label="Add 5 minutes">+5</button>
+          <button type="button" data-practice-minutes="10" aria-label="Add 10 minutes">+10</button>
+        </div>
+        <p>Repeat for this duration, excluding count-in, and stop at a complete groove boundary.</p>
         <div class="practice-dialog-actions">
           <button type="button" id="grooveTimeOff">Turn off</button>
           <button type="button" id="grooveTimeCancel">Cancel</button>
@@ -483,7 +489,7 @@
     </dialog>
 
     <!-- App entry point: ES module that boots the app and runs page-load init. -->
-		<script type="module" src="js/main.js?v=52"></script>
+		<script type="module" src="js/main.js?v=53"></script>
 
 
 	</div>

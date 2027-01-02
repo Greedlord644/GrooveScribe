@@ -81,6 +81,16 @@ export class PracticeTimer {
   }
 }
 
+// Migrate old fractional settings while keeping zero as "Time off".
+export function normalizePracticeMinutes(value, fallback = 0) {
+  if (value === null || value === undefined || String(value).trim() === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(600, Math.round(n))) : fallback;
+}
+export function shiftPracticeMinutes(value, delta, fallback = 15) {
+  return Math.max(1, Math.min(600, normalizePracticeMinutes(value, fallback) + delta));
+}
+
 export function formatTime(seconds) {
   const value = Math.max(0, Math.floor(seconds));
   return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
@@ -108,11 +118,10 @@ export function gridScrollForProgress(measures, progress, viewportWidth, scrollW
   return Math.max(0, Math.min(scrollWidth - viewportWidth, x - viewportWidth * .25));
 }
 
-export function installGroovePractice(writer) {
+export function installGroovePractice(writer, {timer = new PracticeTimer()} = {}) {
   const $ = (id) => document.getElementById(id);
   const utils = writer.myGrooveUtils;
   const callbacks = utils.midiEventCallbacks;
-  const timer = new PracticeTimer();
   const wakeLock = createPracticeWakeLock();
   const timeButton = $('grooveTime');
   const dialog = $('grooveTimeDialog');
@@ -152,10 +161,8 @@ export function installGroovePractice(writer) {
     }
   }
   try {
-    const saved = Number(localStorage.getItem(storageKey));
-    if (saved >= .1 && saved <= 600) configuredMinutes = saved;
-    const last = Number(localStorage.getItem(lastMinutesKey));
-    if (last >= .1 && last <= 600) lastMinutes = last;
+    configuredMinutes = normalizePracticeMinutes(localStorage.getItem(storageKey));
+    lastMinutes = normalizePracticeMinutes(localStorage.getItem(lastMinutesKey), 15);
     if (configuredMinutes > 0) lastMinutes = configuredMinutes;
   } catch { /* settings remain available in this tab */ }
 
@@ -253,11 +260,16 @@ export function installGroovePractice(writer) {
     dialog.showModal();
     minutes.select();
   });
+  for (const button of dialog.querySelectorAll('[data-practice-minutes]')) {
+    button.addEventListener('click', () => {
+      minutes.value = String(shiftPracticeMinutes(minutes.value, Number(button.dataset.practiceMinutes), lastMinutes));
+    });
+  }
   $('grooveTimeForm').addEventListener('submit', (event) => {
     event.preventDefault();
     if (!minutes.reportValidity()) return;
     const next = Number(minutes.value);
-    if (Number.isFinite(next) && next >= .1 && next <= 600) {
+    if (Number.isInteger(next) && next >= 1 && next <= 600) {
       setTime(next);
       dialog.close();
     }
@@ -272,6 +284,7 @@ export function installGroovePractice(writer) {
   utils.practiceShouldRepeat = () => configuredMinutes > 0;
   utils.practiceShouldFinishAtBoundary = () => {
     const player = globalThis.MIDI?.Player;
+    if (utils.practiceBoundaryCanStop?.(timer.duration) === false) return false;
     return timer.finishAtBoundary(player?.BPM, player?.endTime);
   };
   utils.practiceTrackStarted = (fresh) => {

@@ -21,7 +21,7 @@ class Element extends EventTarget {
   contains(node){return this===node||this.children.some(child=>child.contains?.(node));}
   findAll(predicate){return this.children.flatMap(child=>[...(predicate(child)?[child]:[]),...(child.findAll?.(predicate)||[])]);}
 }
-function withPicker(fn,filterSettings={}) {
+function withPicker(fn,filterSettings={},filterKeys=null) {
   const prior=globalThis.document;
   globalThis.document={createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text})};
   try{
@@ -36,7 +36,7 @@ function withPicker(fn,filterSettings={}) {
       c:{bestMs:1200000,perfect:true},
     };
     const picker=createTrackPicker({root,trigger,panel,label,
-      songFilters:filterSettings,getAchievement:id=>songAchievementProgress(achievements[id],12),
+      songFilters:filterSettings,filterKeys,getAchievement:id=>songAchievementProgress(achievements[id],12),
       onSelect:id=>chosen.push(id),onFiltersChanged:f=>filterChanges.push(f)});
     const tracks=[
       ['Group A',[{id:'a',name:'Partial',bpm:140},{id:'b',name:'Cleared',bpm:130}]],
@@ -142,6 +142,19 @@ describe('Song progress presentation',()=>{
     expect(filter('hidePerfect').checked).toBe(false);
     expect(chosen).toEqual([]);
   }));
+  it('shows only Hide completed songs in the ladder picker and ignores stale other filters',()=>withPicker(({filter,choice,change,filterChanges,chosen})=>{
+    expect(filter('hideCompleted').checked).toBe(false);
+    expect(filter('hidePerfect')).toBeUndefined();
+    expect(filter('showInProgress')).toBeUndefined();
+    expect(choice('a').hidden).toBe(false);
+    expect(choice('c').hidden).toBe(false);
+    change('hideCompleted',true);
+    expect(choice('b').hidden).toBe(true);
+    expect(choice('c').hidden).toBe(true);
+    expect(choice('d').hidden).toBe(false);
+    expect(filterChanges[0]).toEqual({hideCompleted:true,hidePerfect:false,showInProgress:false});
+    expect(chosen).toEqual([]);
+  },{hidePerfect:true,showInProgress:true},['hideCompleted']));
   it('retains the saved filter checkboxes and does not add filters to ordinary grooves',()=>{
     withPicker(({filter,choice})=>{
       expect(filter('hidePerfect').checked).toBe(true);

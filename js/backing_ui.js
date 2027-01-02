@@ -1,5 +1,6 @@
 import { normalizeGrooveVolume, effectiveGrooveVolumes, createGrooveVolume, changeGrooveVolume, grooveMixerTarget, sameGrooveMixerTarget } from './groove_volume.js?v=2';
-import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=6';
+import { createTrackPicker, normalizeSongFilters } from './backing_track_picker.js?v=7';
+import {LADDER_ACHIEVEMENT_SCOPE, createLadderSongAchievements, createLadderToast, ladderBackingSample, waitForNearLadderClear} from './ladder_achievements.js?v=1';
 import { detectFileTempo,tempoDetectionMessage } from './backing_tempo_client.js?v=2';
 import { applySelectedTrackTempo } from './practice_tempo.js?v=1';
 import { BackingAudio, BUILTIN_TRACKS, GrooveBackingClock, clampVolume, MAX_MUSIC_GAIN, MAX_GHOST_GAIN } from './backing_audio.js?v=17';
@@ -123,7 +124,7 @@ function mixerRow(channel, label, max = 100) {
     <button class="backing-reset-channel" type="button" data-reset-channel="${channel}" title="Reset ${label} to 100%" aria-label="Reset ${label} to 100%">↺</button>
   </div>`;
 }
-export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {}, onTrackSelected = () => {}, grooveVolumeStore = null }) {
+export function installBackingTracks({ button, volumeButton, getTempo, setPracticeTempo = () => {}, scope = 'groove', songFilterScope = scope, pausePractice = () => {}, onLoopChanged = () => {}, getTrackAchievement = () => null, onTracksRecovered = () => {}, onMusicChanged = () => {}, onTrackSelected = () => {}, grooveVolumeStore = null }) {
   const key = 'groovescribe.backingSettings.v1.' + scope;
   const settings = preferences(key, scope);
   const isAkcenty = scope === 'akcenty';
@@ -206,14 +207,15 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   document.body.append(dialog, volumeDialog);
   const $ = id => dialog.querySelector('#' + id);
   const status = $('backing-status'), enabled = $('backing-enable');
-  const filterKey = 'groovescribe.songFilters.v1.' + scope;
+  const filterKey = 'groovescribe.songFilters.v1.' + songFilterScope;
   let songFilters = null;
-  if (scope === 'stick' || scope === 'akcenty') {
+  if (['stick','akcenty',LADDER_ACHIEVEMENT_SCOPE].includes(songFilterScope)) {
     try { songFilters = normalizeSongFilters(JSON.parse(localStorage.getItem(filterKey) || '{}')); }
     catch { songFilters = normalizeSongFilters(null); }
   }
   const picker = createTrackPicker({root:$('backing-picker'),trigger:$('backing-track'),panel:$('backing-track-options'),label:$('backing-track-value'),
     onSelect:chooseTrack,getAchievement:getTrackAchievement,songFilters,
+    filterKeys:songFilterScope === LADDER_ACHIEVEMENT_SCOPE ? ['hideCompleted'] : null,
     onFiltersChanged: filters => { try { localStorage.setItem(filterKey,JSON.stringify(filters)); } catch { } } });
   const controller = new BackingAudio({
     context: () => globalThis.MIDI?.Player?.ctx,
@@ -792,34 +794,95 @@ export function installBackingTracks({ button, volumeButton, getTempo, setPracti
   return { controller, dialog, volumeDialog, prepareTempo, refreshAchievements: () => picker.updateSelection(settings.track) };
 }
 
-export function installGrooveBacking(writer) {
+export function installGrooveBacking(writer, {ladderClearSeconds} = {}) {
   const utils = writer.myGrooveUtils;
   const volumeButton = createVolumeButton('grooveVolume');
   document.getElementById('tempoAndProgress' + utils.grooveUtilsUniqueIndex)?.before(volumeButton);
-  const { controller, prepareTempo } = installBackingTracks({
-    volumeButton,
-    grooveVolumeStore: document.body.classList.contains('ladder-page') ? null : writer.personalGrooveVolume,
-    button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), setPracticeTempo: bpm => utils.setTempo(bpm), scope: 'groove',
-    pausePractice: () => { if (utils.isPlaying()) utils.pauseMIDI_playback(); },
-    onLoopChanged: () => { clock.begin(true); controller.stop(); }
-  });
+  const ladderMode = document.body.classList.contains('ladder-page');
   const clock = new GrooveBackingClock();
   clock.begin();
-  utils.backingBegin = fresh => { clock.begin(fresh); if (fresh && controller.resumePhase===null) controller.stop(); };
-  globalThis.MIDI.Player.onBackingBatch = batch => {
+  let backing;
+  const achievements = ladderMode ? createLadderSongAchievements(localStorage, {
+    refreshPicker: () => backing?.refreshAchievements(),
+    notify: createLadderToast(),
+    durationSeconds: ladderClearSeconds
+  }) : null;
+  backing = installBackingTracks({
+    volumeButton,
+    grooveVolumeStore: ladderMode ? null : writer.personalGrooveVolume,
+    button: document.getElementById('grooveMusic'), getTempo: () => utils.getTempo(), setPracticeTempo: bpm => utils.setTempo(bpm), scope: 'groove',
+    // Keep the existing shared groove/ladder mixer and selected song settings;
+    // only achievements and the single filter have a separate ladder scope.
+    songFilterScope: ladderMode ? LADDER_ACHIEVEMENT_SCOPE : 'groove',
+    getTrackAchievement: id => achievements?.getAchievement(id) ?? null,
+    onTracksRecovered: tracks => achievements?.seed(tracks),
+    onMusicChanged: () => achievements?.tracker.reset(),
+    pausePractice: () => { if (utils.isPlaying()) utils.pauseMIDI_playback(); },
+    onLoopChanged: () => { achievements?.tracker.reset(); clock.begin(true); controller.stop(); }
+  });
+  const {controller, prepareTempo} = backing;
+  const player = globalThis.MIDI.Player;
+  const observeLadder = (transportEnding = false) => {
+    if (achievements) achievements.tracker.observe(ladderBackingSample(controller, player, !!utils.practiceCountIn, transportEnding));
+  };
+  let ladderInterval = null;
+  function stopLadder() {
+    clearInterval(ladderInterval);
+    ladderInterval = null;
+    achievements?.tracker.reset();
+  }
+  utils.backingBegin = fresh => {
+    if (fresh) stopLadder();
+    clock.begin(fresh);
+    if (fresh && controller.resumePhase===null) controller.stop();
+  };
+  player.onBackingBatch = batch => {
     try {
       const beat = clock.batch({ ...batch, countIn: !!utils.practiceCountIn });
-      if (beat === null) controller.waitForCountIn();
-      else controller.sync(batch.ctx, batch.when, beat, batch.bpm);
-    } catch (error) { controller.report('Backing track error: ' + error.message, true); }
+      if (beat === null) {
+        controller.waitForCountIn();
+        achievements?.tracker.reset();
+      } else {
+        controller.sync(batch.ctx, batch.when, beat, batch.bpm);
+        observeLadder();
+      }
+    } catch (error) {
+      achievements?.tracker.reset();
+      controller.report('Backing track error: ' + error.message, true);
+    }
   };
+  if (achievements) {
+    utils.practiceBoundaryCanStop = duration => {
+      observeLadder();
+      return !waitForNearLadderClear(duration, achievements.tracker.secondsUntilClear(player.ctx?.currentTime),
+        !!achievements.getAchievement(controller.track?.id));
+    };
+    const previous = utils.midiEventCallbacks.playEvent;
+    utils.midiEventCallbacks.playEvent = function (...args) {
+      const result = previous.apply(this,args);
+      clearInterval(ladderInterval);
+      ladderInterval = setInterval(observeLadder, 150);
+      observeLadder();
+      return result;
+    };
+    window.addEventListener('storage', event => achievements.storageChanged(event));
+    window.addEventListener('pagehide', stopLadder);
+  }
   for (const name of ['pauseEvent', 'stopEvent']) {
     const previous = utils.midiEventCallbacks[name];
-    utils.midiEventCallbacks[name] = function (...args) { if(name==='pauseEvent')controller.pause();else controller.stop(); return previous.apply(this, args); };
+    utils.midiEventCallbacks[name] = function (...args) {
+      // Flush the actual audio time just before stopping the backing source.
+      // No new count-in, break, or replayed section can contribute to the old run.
+      observeLadder(true);
+      stopLadder();
+      if(name==='pauseEvent')controller.pause();else controller.stop();
+      return previous.apply(this, args);
+    };
   }
   const oldTempoChange = utils.tempoChangeCallback;
   utils.tempoChangeCallback = bpm => {
     oldTempoChange?.(bpm);
     prepareTempo(bpm);
   };
+  return backing;
 }
